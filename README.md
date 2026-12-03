@@ -2,7 +2,7 @@
 
 Lobshot is a portrait-friendly 3D cannon game. Drag to aim, fire a clay ball, and smash the jars, pots, bottles, stones, and stacks in a kiln yard. It is an original game: the name, levels, and art are not from Smash Fest or any other title.
 
-Five hand-built levels, five lives a level, coins for every break, and clear or fail cards. Progress stays in `localStorage` on the device. There are no accounts, ads, or servers.
+Ten hand-built levels, five lives a level, coins for every break, and clear or fail cards. Progress stays in `localStorage` on the device. There are no accounts, ads, or servers.
 
 Physics is [cannon-es](https://github.com/pmndrs/cannon-es). Rendering is [Three.js](https://threejs.org/). Both are MIT-licensed dependencies. The pottery, cannon, brick wall, and floor are drawn in code.
 
@@ -69,7 +69,7 @@ npx cap add ios
 ```
 index.html              PWA metadata and the canvas shell
 src/game/sim.ts         cannon-es world, breaks, debris
-src/game/levels.ts      five levels
+src/game/levels.ts      ten levels
 src/game/stage.ts       Three.js scene
 src/game/Game.ts        aim, lives, coins, screens
 src/game/storage.ts     localStorage save

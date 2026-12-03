@@ -332,6 +332,11 @@ export class Ui {
   private placeScrim(edge: 'top' | 'bottom' | 'hidden'): void {
     this.scrim.hidden = edge === 'hidden'
     this.scrim.classList.toggle('top', edge === 'top')
+    // Aiming keeps the page from scrolling. The menus need a vertical pan so the
+    // longer level list can move on a phone.
+    const touch = edge === 'hidden' ? '' : 'pan-y'
+    document.documentElement.style.touchAction = touch
+    document.body.style.touchAction = touch
   }
 
   private armReset(): void {

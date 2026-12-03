@@ -21,9 +21,15 @@ export function freshSave(): Save {
   return { v: 1, unlocked: 1, coins: 0, best: {}, cleared: [], muted: false }
 }
 
-function clampLevel(id: number): number {
-  if (!Number.isInteger(id)) return 1
-  return Math.max(1, Math.min(LEVELS.length, id))
+/**
+ * A clear unlocks the next id. Saves written when the last level had no
+ * successor stay on that id; once more levels exist, the clear opens the new one.
+ */
+export function progressUnlocked(unlocked: number, cleared: readonly number[], levelCount = LEVELS.length): number {
+  const highest = cleared.reduce((max, id) => (Number.isInteger(id) ? Math.max(max, id) : max), 0)
+  const next = Math.max(Number.isInteger(unlocked) ? unlocked : 1, highest + 1)
+  if (!Number.isInteger(next)) return 1
+  return Math.max(1, Math.min(levelCount, next))
 }
 
 export function loadSave(): Save {
@@ -44,7 +50,10 @@ export function loadSave(): Save {
       : []
     return {
       v: 1,
-      unlocked: clampLevel(typeof record.unlocked === 'number' ? record.unlocked : 1),
+      unlocked: progressUnlocked(
+        typeof record.unlocked === 'number' ? record.unlocked : 1,
+        cleared,
+      ),
       coins: typeof record.coins === 'number' && Number.isFinite(record.coins) ? Math.max(0, record.coins) : 0,
       best,
       cleared,

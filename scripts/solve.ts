@@ -161,15 +161,47 @@ for (const level of LEVELS) {
     console.error(`  no clear for ${level.name}`)
     continue
   }
-  const check = play(level, shots)
+  const saved = replayable(level, shots)
+  if (!saved) {
+    failed = true
+    console.error(`  rounded shots do not clear ${level.name}`)
+    continue
+  }
+  const check = play(level, saved)
   console.log(
-    `  cleared in ${shots.length} shots, ${check.lives} lives, ${check.coins} coins, ${(Date.now() - started) / 1000}s`,
+    `  cleared in ${saved.length} shots, ${check.lives} lives, ${check.coins} coins, ${(Date.now() - started) / 1000}s`,
   )
-  console.log(`  ${shots.map((shot) => `${((shot.angle * 180) / Math.PI).toFixed(1)}°/${shot.power.toFixed(2)}`).join('  ')}`)
-  levels[String(level.id)] = shots.map((shot) => ({
-    angle: Number(shot.angle.toFixed(4)),
-    power: Number(shot.power.toFixed(3)),
-  }))
+  console.log(`  ${saved.map((shot) => `${((shot.angle * 180) / Math.PI).toFixed(1)}°/${shot.power.toFixed(2)}`).join('  ')}`)
+  levels[String(level.id)] = saved
+}
+
+/** The replay file stores rounded numbers. Nudge a shot if rounding alone misses. */
+function replayable(level: LevelDef, shots: Shot[]): Shot[] | null {
+  const round = (sequence: Shot[]): Shot[] =>
+    sequence.map((shot) => ({
+      angle: Number(shot.angle.toFixed(4)),
+      power: Number(shot.power.toFixed(3)),
+    }))
+  const base = round(shots)
+  if (play(level, base).remaining === 0) return base
+  const angles = [-0.004, -0.002, -0.001, 0.001, 0.002, 0.004]
+  const powers = [-0.006, -0.003, 0.003, 0.006]
+  for (let index = 0; index < base.length; index++) {
+    for (const angle of angles) {
+      for (const power of [0, ...powers]) {
+        const next = base.map((shot, i) =>
+          i === index
+            ? {
+                angle: Number((shot.angle + angle).toFixed(4)),
+                power: Number(Math.max(0, Math.min(1, shot.power + power)).toFixed(3)),
+              }
+            : shot,
+        )
+        if (play(level, next).remaining === 0) return next
+      }
+    }
+  }
+  return null
 }
 
 if (failed) process.exit(1)

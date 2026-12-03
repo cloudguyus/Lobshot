@@ -258,6 +258,7 @@ button:focus-visible {
   width: min(460px, 100%);
   max-height: min(88dvh, 780px);
   overflow: auto;
+  touch-action: pan-y;
   background: var(--cream);
   color: var(--ink);
   border-radius: 22px;
@@ -345,7 +346,15 @@ button:focus-visible {
   letter-spacing: -0.03em;
 }
 
-.level-list { display: grid; gap: 8px; margin: 12px 0; }
+.level-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  max-height: min(58dvh, 520px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
 
 .level {
   display: flex;

@@ -51,6 +51,16 @@ function ledge(
   return parts
 }
 
+/** A static post. The clay sits on the flat top, clear of the cannon. */
+function stand(kind: BreakKind, x: number, height: number, required?: boolean): LevelObject[] {
+  const spec = SPECS[kind]
+  const width = spec.halfW * 2 + 0.12
+  return [
+    { kind: 'pedestal', x, y: height / 2, w: width, h: height },
+    place(kind, x, height, required),
+  ]
+}
+
 export const LEVELS: LevelDef[] = [
   {
     id: 1,
@@ -117,6 +127,96 @@ export const LEVELS: LevelDef[] = [
       ...bracket('stone', 1.2, 2.7, true),
       ...bracket('bottle', 1.85, 5.65),
       ...bracket('vase', -1.75, 7.2),
+    ],
+  },
+  {
+    id: 6,
+    name: 'Pedestal Row',
+    blurb: 'Three stands, each a different height.',
+    win: 'The stands are bare.',
+    field: FIELD,
+    cannon: CANNON,
+    objects: [
+      ...stand('pot', -2.2, 1.15),
+      ...stand('jar', 1.9, 1.45),
+      ...stand('vase', -1.15, 2.7),
+      ...bracket('stone', 0.45, 3.55, true),
+      ...bracket('bottle', 1.2, 5.0),
+      ...bracket('jar', -1.55, 5.5),
+    ],
+  },
+  {
+    id: 7,
+    name: 'Switchback',
+    blurb: 'The shelves trade sides on the way up.',
+    win: 'The switchback is clear.',
+    field: FIELD,
+    cannon: CANNON,
+    objects: [
+      ...bracket('jar', -2.15, 1.6),
+      ...bracket('pot', 2.15, 2.35),
+      ...bracket('stone', 0.35, 3.15, true),
+      ...bracket('bottle', -1.5, 3.85),
+      ...bracket('vase', 1.4, 5.05),
+      ...bracket('jar', -0.7, 6.55),
+    ],
+  },
+  {
+    id: 8,
+    name: 'High Crate',
+    blurb: 'A crate waits above the right-hand clay.',
+    win: 'The crate came down.',
+    field: FIELD,
+    cannon: CANNON,
+    objects: [
+      ...bracket('pot', -2.1, 1.7),
+      ...bracket('jar', 2.15, 2.4),
+      ...bracket('stone', 0.45, 3.3, true),
+      ...bracket('bottle', -1.45, 3.9),
+      ...bracket('vase', 1.35, 5.2),
+      ...bracket('bottle', -0.55, 6.6),
+      ...bracket('crate', 2.0, 6.9),
+    ],
+  },
+  {
+    id: 9,
+    name: 'Side Balcony',
+    blurb: 'A shared ledge, then higher singles.',
+    win: 'The balcony gave way.',
+    field: FIELD,
+    cannon: CANNON,
+    objects: [
+      ...bracket('bottle', -2.1, 1.75),
+      ...ledge(1.8, 2.2, 1.55, [
+        { kind: 'pot', x: 1.4 },
+        { kind: 'jar', x: 2.2 },
+      ]),
+      ...bracket('stone', 0.35, 3.15, true),
+      ...bracket('vase', -1.2, 4.0),
+      ...bracket('pot', 1.3, 5.0),
+      ...bracket('bottle', -0.4, 6.3),
+      ...bracket('crate', 2.05, 6.7),
+    ],
+  },
+  {
+    id: 10,
+    name: 'Upper Jar',
+    blurb: 'The left jar stays up after the first lobs.',
+    win: 'The upper jar is down.',
+    field: FIELD,
+    cannon: CANNON,
+    objects: [
+      ...bracket('bottle', -2.1, 1.75),
+      ...ledge(1.8, 2.2, 1.55, [
+        { kind: 'pot', x: 1.4 },
+        { kind: 'jar', x: 2.2 },
+      ]),
+      ...bracket('stone', 0.35, 3.15, true),
+      ...bracket('vase', -1.2, 4.0),
+      ...bracket('pot', 1.3, 5.0),
+      ...bracket('jar', -1.9, 5.2),
+      ...bracket('bottle', -0.4, 6.3),
+      ...bracket('crate', 2.05, 6.7),
     ],
   },
 ]
