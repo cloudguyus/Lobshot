@@ -1,9 +1,9 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { anglesFromPoint } from '../src/game/ballistics'
 import { LEVELS } from '../src/game/levels'
-import { coinsToBank } from '../src/game/storage'
+import { coinsToBank, progressUnlocked } from '../src/game/storage'
 import { Simulation } from '../src/game/sim'
-import { TUNING } from '../src/game/tuning'
+import { SPECS, TUNING } from '../src/game/tuning'
 import type { LevelDef, Shot } from '../src/game/types'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -15,6 +15,10 @@ function checkCoins(): void {
   assert(coinsToBank(true, 33, 15) === 0, 'a replay does not add coins')
   assert(coinsToBank(true, 10, 0) === 0, 'a failed replay does not add coins')
   assert(coinsToBank(false, 10, 0) === 10, 'a first failed attempt keeps the smashed coins')
+  assert(progressUnlocked(5, [1, 2, 3, 4, 5], 10) === 6, 'clearing the old finale unlocks the new level')
+  assert(progressUnlocked(5, [1, 2, 3, 4], 10) === 5, 'an uncleared open level stays open')
+  assert(progressUnlocked(10, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 10) === 10, 'a full clear stays on the last level')
+  assert(progressUnlocked(1, [], 10) === 1, 'a fresh save opens level 1')
 }
 
 function checkBallistics(): void {
@@ -28,11 +32,61 @@ function checkBallistics(): void {
   }
 }
 
+function boxOf(object: (typeof LEVELS)[number]['objects'][number]): { minX: number; maxX: number; minY: number; maxY: number } {
+  if (object.kind === 'pedestal') {
+    const radius = (object.w ?? 0.36) / 2
+    const height = object.h ?? 1
+    return { minX: object.x - radius, maxX: object.x + radius, minY: object.y - height / 2, maxY: object.y + height / 2 }
+  }
+  if (object.kind === 'shelf') {
+    const w = object.w ?? 1
+    const h = object.h ?? 0.18
+    return { minX: object.x - w / 2, maxX: object.x + w / 2, minY: object.y - h / 2, maxY: object.y + h / 2 }
+  }
+  const spec = SPECS[object.kind]
+  return {
+    minX: object.x - spec.halfW,
+    maxX: object.x + spec.halfW,
+    minY: object.y - spec.halfH,
+    maxY: object.y + spec.halfH,
+  }
+}
+
+function overlaps(a: { minX: number; maxX: number; minY: number; maxY: number }, b: typeof a): boolean {
+  return a.minX < b.maxX - 1e-3 && a.maxX > b.minX + 1e-3 && a.minY < b.maxY - 1e-3 && a.maxY > b.minY + 1e-3
+}
+
 function variety(): void {
-  assert(LEVELS.length >= 5, 'need at least 5 levels')
+  assert(LEVELS.length === 10, 'expected 10 levels')
   assert(TUNING.lives === 5, 'a level gives 5 lives')
+  const names = new Set<string>()
+  for (let i = 0; i < LEVELS.length; i++) {
+    const level = LEVELS[i]
+    assert(level.id === i + 1, `level ${level.id} is out of order`)
+    assert(level.name.length > 0 && level.blurb.length > 0 && level.win.length > 0, `${level.name} is missing copy`)
+    assert(!names.has(level.name), `duplicate level name ${level.name}`)
+    names.add(level.name)
+    const breakables = level.objects.filter((object) => object.kind !== 'pedestal' && object.kind !== 'shelf')
+    assert(breakables.length > 0 && breakables.length <= 12, `${level.name} has ${breakables.length} breakables`)
+    assert(level.objects.length <= 24, `${level.name} has too many bodies for a phone`)
+    assert(
+      breakables.some((object) => object.required !== false),
+      `${level.name} has no required target`,
+    )
+    const boxes = level.objects.map(boxOf)
+    for (const box of boxes) {
+      assert(box.minY > -0.02, `${level.name} intersects the floor`)
+      assert(box.maxY < level.field.height, `${level.name} is above the field`)
+      assert(box.minX > -level.field.halfW + 0.04 && box.maxX < level.field.halfW - 0.04, `${level.name} intersects a wall`)
+    }
+    for (let a = 0; a < boxes.length; a++) {
+      for (let b = a + 1; b < boxes.length; b++) {
+        assert(!overlaps(boxes[a], boxes[b]), `${level.name} has overlapping props`)
+      }
+    }
+  }
   const kinds = new Set(LEVELS.flatMap((level) => level.objects.map((object) => object.kind)))
-  for (const kind of ['jar', 'pot', 'vase', 'bottle', 'stone', 'crate']) {
+  for (const kind of ['jar', 'pot', 'vase', 'bottle', 'stone', 'crate', 'pedestal']) {
     assert(kinds.has(kind), `missing ${kind}`)
   }
   const stacked = LEVELS.some((level) => {
@@ -42,6 +96,15 @@ function variety(): void {
     )
   })
   assert(stacked, 'need a stacked structure')
+  const breakableCount = (level: (typeof LEVELS)[number]) =>
+    level.objects.filter((object) => object.kind !== 'pedestal' && object.kind !== 'shelf').length
+  for (let i = 1; i < LEVELS.length; i++) {
+    if (i < 5) continue
+    assert(
+      breakableCount(LEVELS[i]) >= breakableCount(LEVELS[i - 1]),
+      `${LEVELS[i].name} should be at least as full as ${LEVELS[i - 1].name}`,
+    )
+  }
 }
 
 function board(sim: Simulation, level: LevelDef): string {
