@@ -22,6 +22,12 @@ export class Sfx {
     this.tone(78, 0.16, 'sine', 0.07)
   }
 
+  blast(): void {
+    this.noise(0.16, 0.18, 90)
+    this.tone(72, 0.2, 'sine', 0.07)
+    this.tone(140, 0.1, 'triangle', 0.035)
+  }
+
   win(): void {
     ;[523, 659, 784, 1046].forEach((freq, index) => this.tone(freq, 0.18, 'triangle', 0.045, index * 0.08))
   }

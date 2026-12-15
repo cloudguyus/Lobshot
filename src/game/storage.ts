@@ -1,4 +1,5 @@
 import { LEVELS } from './levels'
+import { isPowerId, type PowerId } from './powers'
 
 const KEY = 'lobshot.save.v1'
 
@@ -9,6 +10,10 @@ export interface Save {
   best: Record<string, number>
   cleared: number[]
   muted: boolean
+  /** A power bought and not yet fired. Missing on saves from before the shop. */
+  armed: PowerId | null
+  /** Highest smash total already paid for each level. Retries only add the difference. */
+  smashBanked: Record<string, number>
 }
 
 /** First clear banks the round. A replay keeps the device total where it is. */
@@ -17,8 +22,18 @@ export function coinsToBank(alreadyCleared: boolean, smash: number, bonus: numbe
   return smash + bonus
 }
 
+/**
+ * What actually enters the bank. Smash coins for a level are paid once, up to the
+ * best smash so far. The life bonus is still paid on the first clear.
+ */
+export function depositCoins(alreadyCleared: boolean, smash: number, bonus: number, alreadySmashed: number): number {
+  if (alreadyCleared) return 0
+  const paid = Number.isFinite(alreadySmashed) ? Math.max(0, alreadySmashed) : 0
+  return Math.max(0, smash - paid) + bonus
+}
+
 export function freshSave(): Save {
-  return { v: 1, unlocked: 1, coins: 0, best: {}, cleared: [], muted: false }
+  return { v: 1, unlocked: 1, coins: 0, best: {}, cleared: [], muted: false, armed: null, smashBanked: {} }
 }
 
 /**
@@ -39,12 +54,8 @@ export function loadSave(): Save {
     const data: unknown = JSON.parse(raw)
     if (!data || typeof data !== 'object') return freshSave()
     const record = data as Partial<Save>
-    const best: Record<string, number> = {}
-    if (record.best && typeof record.best === 'object') {
-      for (const [id, value] of Object.entries(record.best)) {
-        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) best[id] = value
-      }
-    }
+    const best = numberRecord(record.best)
+    const smashBanked = numberRecord(record.smashBanked)
     const cleared = Array.isArray(record.cleared)
       ? record.cleared.filter((id) => Number.isInteger(id) && id >= 1 && id <= LEVELS.length)
       : []
@@ -58,10 +69,21 @@ export function loadSave(): Save {
       best,
       cleared,
       muted: record.muted === true,
+      armed: isPowerId(record.armed) ? record.armed : null,
+      smashBanked,
     }
   } catch {
     return freshSave()
   }
+}
+
+function numberRecord(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (!value || typeof value !== 'object') return out
+  for (const [id, entry] of Object.entries(value)) {
+    if (typeof entry === 'number' && Number.isFinite(entry) && entry >= 0) out[id] = entry
+  }
+  return out
 }
 
 export function writeSave(save: Save): void {

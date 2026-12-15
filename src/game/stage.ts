@@ -71,6 +71,10 @@ export class Stage {
   private readonly brick: THREE.CanvasTexture
   private readonly trail: THREE.Line
   private readonly trailPts: THREE.Vector3[] = []
+  private readonly loadedMat: THREE.MeshStandardMaterial
+  private readonly blastSlots: { group: THREE.Group; ring: THREE.MeshBasicMaterial; disc: THREE.MeshBasicMaterial; life: number; radius: number }[] = []
+  private loadedColor = '#f6f1e6'
+  private loadedScale = 1
   private readonly base = new THREE.Vector3()
   private readonly look = new THREE.Vector3()
   private readonly projector = new THREE.Vector3()
@@ -126,6 +130,7 @@ export class Stage {
     this.backboard.receiveShadow = true
     this.scene.add(this.backboard)
 
+    this.loadedMat = new THREE.MeshStandardMaterial({ color: '#f6f1e6', roughness: 0.4, metalness: 0.05 })
     const built = this.buildCannon()
     this.rig = built.rig
     this.pivot = built.pivot
@@ -149,6 +154,7 @@ export class Stage {
     this.trail.frustumCulled = false
     this.trail.visible = false
     this.scene.add(this.trail)
+    this.initBlasts()
 
     this.resize()
   }
@@ -179,6 +185,26 @@ export class Stage {
 
   setLoaded(visible: boolean): void {
     this.loaded.visible = visible
+  }
+
+  setLoadedLook(color: string, scale: number): void {
+    if (this.loadedColor === color && this.loadedScale === scale) return
+    this.loadedColor = color
+    this.loadedScale = scale
+    this.loadedMat.color.set(color)
+    this.loaded.scale.setScalar(scale)
+  }
+
+  blast(x: number, y: number, radius: number): void {
+    const slot = this.blastSlots.find((entry) => entry.life <= 0) ?? this.blastSlots[0]
+    slot.life = 1
+    slot.radius = radius
+    slot.group.visible = true
+    slot.group.position.set(x, y, 0.46)
+    const start = this.reduce ? radius / 0.5 : 0.35
+    slot.group.scale.setScalar(start)
+    slot.ring.opacity = 0.9
+    slot.disc.opacity = 0.55
   }
 
   setTrajectory(points: { x: number; y: number }[]): void {
@@ -218,6 +244,7 @@ export class Stage {
     for (const mesh of this.meshes.values()) this.disposeObject(mesh)
     this.meshes.clear()
     this.clearTrail()
+    this.clearBlasts()
   }
 
   sync(actors: Actor[]): void {
@@ -268,6 +295,7 @@ export class Stage {
       this.shake = 0
     }
     this.camera.lookAt(this.look)
+    this.tickBlasts()
     if (this.flashT > 0.04) {
       this.flash.visible = true
       const scale = 0.25 + this.flashT * 0.55
@@ -284,6 +312,11 @@ export class Stage {
 
   destroy(): void {
     this.clearDynamics()
+    this.loadedMat.dispose()
+    for (const slot of this.blastSlots) {
+      slot.ring.dispose()
+      slot.disc.dispose()
+    }
     this.renderer.dispose()
     for (const material of this.mats.values()) material.dispose()
     for (const geometry of this.geos.values()) geometry.dispose()
@@ -329,6 +362,60 @@ export class Stage {
     this.trail.visible = false
   }
 
+  private initBlasts(): void {
+    const ringGeo = new THREE.RingGeometry(0.38, 0.55, 28)
+    const discGeo = new THREE.CircleGeometry(0.34, 20)
+    this.geos.set('blast-ring', ringGeo)
+    this.geos.set('blast-disc', discGeo)
+    for (let i = 0; i < 2; i++) {
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xffc56b,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+      const discMat = new THREE.MeshBasicMaterial({
+        color: 0xfff1d2,
+        transparent: true,
+        opacity: 0.5,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+      const ring = new THREE.Mesh(ringGeo, ringMat)
+      const disc = new THREE.Mesh(discGeo, discMat)
+      const group = new THREE.Group()
+      group.add(disc, ring)
+      group.visible = false
+      group.frustumCulled = false
+      this.scene.add(group)
+      this.blastSlots.push({ group, ring: ringMat, disc: discMat, life: 0, radius: 1 })
+    }
+  }
+
+  private tickBlasts(): void {
+    for (const slot of this.blastSlots) {
+      if (slot.life <= 0) continue
+      slot.life *= 0.9
+      if (slot.life < 0.08) {
+        slot.life = 0
+        slot.group.visible = false
+        continue
+      }
+      slot.ring.opacity = slot.life * 0.85
+      slot.disc.opacity = slot.life * 0.45
+      const span = this.reduce ? slot.radius / 0.5 : (slot.radius / 0.5) * (1.05 - slot.life * 0.7)
+      slot.group.scale.setScalar(Math.max(0.2, span))
+    }
+  }
+
+  private clearBlasts(): void {
+    for (const slot of this.blastSlots) {
+      slot.life = 0
+      slot.group.visible = false
+    }
+  }
+
   private buildCannon(): { rig: THREE.Group; pivot: THREE.Group; loaded: THREE.Object3D; flash: THREE.Mesh } {
     const wood = this.standard('wood', '#6b422c', 0.86, 0.02)
     const woodDark = this.standard('wood-dark', '#3a2a22', 0.9, 0.04)
@@ -360,10 +447,7 @@ export class Stage {
     hole.rotation.y = Math.PI / 2
     hole.position.x = 0.812
     const loaded = new THREE.Group()
-    const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(TUNING.ballRadius * 0.92, 18, 14),
-      this.standard('ball', '#f6f1e6', 0.4, 0.05),
-    )
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(TUNING.ballRadius * 0.92, 18, 14), this.loadedMat)
     ball.castShadow = true
     const stripe = new THREE.Mesh(
       new THREE.TorusGeometry(TUNING.ballRadius * 0.72, 0.022, 6, 16),
@@ -411,13 +495,14 @@ export class Stage {
       return mesh
     }
     if (actor.kind === 'ball') {
+      const r = actor.span.hx
       const group = new THREE.Group()
       const ball = new THREE.Mesh(
-        this.sharedGeo('ball', () => new THREE.SphereGeometry(TUNING.ballRadius, 18, 14)),
-        this.standard('ball', '#f6f1e6', 0.4, 0.05),
+        this.sharedGeo(`ball-${r.toFixed(3)}`, () => new THREE.SphereGeometry(r, 16, 12)),
+        this.standard(`ball-${actor.color}`, actor.color, 0.4, 0.05),
       )
       const stripe = new THREE.Mesh(
-        this.sharedGeo('ball-stripe', () => new THREE.TorusGeometry(TUNING.ballRadius * 0.78, 0.025, 6, 18)),
+        this.sharedGeo(`stripe-${r.toFixed(3)}`, () => new THREE.TorusGeometry(r * 0.78, Math.min(0.028, r * 0.14), 6, 16)),
         this.standard('stripe', '#e07a45', 0.48, 0.05),
       )
       stripe.rotation.y = Math.PI / 2

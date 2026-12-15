@@ -40,6 +40,7 @@ export function flightPath(
   angle: number,
   power: number,
   solids: Aabb[],
+  radius = TUNING.ballRadius,
 ): { x: number; y: number }[] {
   const speed = speedFromPower(power)
   const origin = muzzleOf(cannon, angle)
@@ -53,7 +54,7 @@ export function flightPath(
     vy -= TUNING.gravity * dt
     x += vx * dt
     y += vy * dt
-    if (y < TUNING.ballRadius) break
+    if (y < radius) break
     let blocked = false
     for (const solid of solids) {
       if (pointInAabb(x, y, solid)) {

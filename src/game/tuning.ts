@@ -21,6 +21,19 @@ export const TUNING = {
 
 export const GLAZES = ['#e07a45', '#2a9d8f', '#d4526e', '#3d6fd4', '#e0a04a', '#f0e2cf']
 
+/** Everyday bounce. Super Bouncy stays well above these. */
+export const RESTITUTION = {
+  ballClay: 0.1,
+  ballStone: 0.07,
+  ballWood: 0.3,
+  clayWood: 0.04,
+  clayClay: 0.05,
+  stoneWood: 0.04,
+  stoneClay: 0.05,
+  stoneStone: 0.03,
+  woodWood: 0.05,
+} as const
+
 export type BreakKind = 'jar' | 'pot' | 'vase' | 'bottle' | 'stone' | 'crate'
 
 export interface Spec {
