@@ -299,7 +299,9 @@ export class Simulation {
     actor.body.angularVelocity.set(0, 0, speed * 0.12)
     this.balls.push(actor)
     if (shot === 'bouncy') {
-      actor.body.addEventListener('collide', () => {
+      actor.body.addEventListener('collide', (event: { body?: CANNON.Body }) => {
+        const other = event.body ? this.byBody.get(event.body) : undefined
+        if (other?.kind === 'shard') return
         actor.bounces += 1
       })
     } else if (shot === 'blast') {

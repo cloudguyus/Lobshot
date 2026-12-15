@@ -5,7 +5,7 @@ import { LEVELS, levelById } from './levels'
 import { Simulation } from './sim'
 import { Stage } from './stage'
 import { BALL_TINT, POWER, POWERS, buyPower, consumePower, loadedLabel, powerById, refundPower, type PowerId } from './powers'
-import { coinsToBank, freshSave, loadSave, writeSave, type Save } from './storage'
+import { depositCoins, freshSave, loadSave, writeSave, type Save } from './storage'
 import { TUNING } from './tuning'
 import { Ui, type LevelButtonModel } from './ui'
 import type { LevelDef } from './types'
@@ -35,6 +35,8 @@ export class Game {
   private readonly resizeObserver: ResizeObserver
   private breaksThisShot = 0
   private shopOpen = false
+  private previewKey = ''
+  private previewCache: { x: number; y: number }[] = []
   private readonly onKey: (event: KeyboardEvent) => void
   private readonly onResize: () => void
   private readonly onLost: (event: Event) => void
@@ -273,7 +275,11 @@ export class Game {
 
   /** A bouncy miss stays in the air longer than a clay ball. */
   private flightCap(): number {
-    if (this.sim?.balls.some((ball) => ball.shot === 'bouncy')) return 10
+    const balls = this.sim?.balls
+    if (!balls) return 8
+    for (let i = 0; i < balls.length; i++) {
+      if (balls[i].shot === 'bouncy') return 10
+    }
     return 8
   }
 
@@ -356,7 +362,10 @@ export class Game {
     if (!this.sim || this.committed) return { smash: 0, earned: 0, banked: 0 }
     const smash = this.sim.coins
     const earned = smash + bonus
-    const banked = coinsToBank(this.replay, smash, bonus)
+    const key = String(this.level.id)
+    const already = this.save.smashBanked[key] ?? 0
+    const banked = depositCoins(this.replay, smash, bonus, already)
+    if (!this.replay && smash > already) this.save.smashBanked[key] = smash
     this.save.coins += banked
     this.committed = true
     writeSave(this.save)
@@ -432,27 +441,42 @@ export class Game {
 
   private unbankedCoins(): number {
     if (!this.sim || this.committed || this.replay) return 0
-    return this.sim.coins
+    const already = this.save.smashBanked[String(this.level.id)] ?? 0
+    return Math.max(0, this.sim.coins - already)
   }
 
   private previewPoints(): { x: number; y: number }[] {
     if (!this.sim) return []
+    const key = `${this.level.id}:${this.input.angle}:${this.input.power}:${this.save.armed ?? ''}`
+    if (key === this.previewKey) return this.previewCache
     const radius = this.save.armed === 'heavy' ? POWER.heavyRadius : TUNING.ballRadius
+    const solids = this.previewSolids(radius)
+    let points: { x: number; y: number }[]
     if (this.save.armed !== 'multi') {
-      return flightPath(this.level.cannon, this.input.angle, this.input.power, this.sim.solids, radius)
+      points = flightPath(this.level.cannon, this.input.angle, this.input.power, solids, radius)
+    } else {
+      points = []
+      for (const offset of [-POWER.multiSpread, 0, POWER.multiSpread]) {
+        const path = flightPath(this.level.cannon, clampAngle(this.input.angle + offset), this.input.power, solids, radius)
+        for (let i = 0; i < path.length; i += 3) points.push(path[i])
+      }
+      points = points.slice(0, 36)
     }
-    const points: { x: number; y: number }[] = []
-    for (const offset of [-POWER.multiSpread, 0, POWER.multiSpread]) {
-      const path = flightPath(
-        this.level.cannon,
-        clampAngle(this.input.angle + offset),
-        this.input.power,
-        this.sim.solids,
-        radius,
-      )
-      for (let i = 0; i < path.length; i += 3) points.push(path[i])
-    }
-    return points.slice(0, 36)
+    this.previewKey = key
+    this.previewCache = points
+    return points
+  }
+
+  /** Shelf boxes are stored with a normal ball's clearance. A heavy ball needs the extra. */
+  private previewSolids(radius: number): { minX: number; maxX: number; minY: number; maxY: number }[] {
+    const extra = radius - TUNING.ballRadius
+    if (!this.sim || extra <= 0.001) return this.sim?.solids ?? []
+    return this.sim.solids.map((box) => ({
+      minX: box.minX - extra,
+      maxX: box.maxX + extra,
+      minY: box.minY - extra,
+      maxY: box.maxY + extra,
+    }))
   }
 
   private loadedLook(): { color: string; scale: number } {
@@ -493,7 +517,10 @@ export class Game {
       this.ui.showShop(this.shopModel())
       return
     }
-    if (result.wallet.coins === this.save.coins && result.wallet.armed === this.save.armed) return
+    if (result.wallet.coins === this.save.coins && result.wallet.armed === this.save.armed) {
+      this.ui.showShop(this.shopModel())
+      return
+    }
     this.save.coins = Math.max(0, result.wallet.coins)
     this.save.armed = result.wallet.armed
     writeSave(this.save)

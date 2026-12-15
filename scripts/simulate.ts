@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { anglesFromPoint } from '../src/game/ballistics'
 import { LEVELS } from '../src/game/levels'
 import { POWER, POWERS, buyPower, consumePower, powerById, refundPower, type PowerId } from '../src/game/powers'
-import { coinsToBank, freshSave, loadSave, progressUnlocked, writeSave } from '../src/game/storage'
+import { coinsToBank, depositCoins, freshSave, loadSave, progressUnlocked, writeSave } from '../src/game/storage'
 import { Simulation } from '../src/game/sim'
 import { SPECS, TUNING } from '../src/game/tuning'
 import type { LevelDef, Shot } from '../src/game/types'
@@ -16,6 +16,12 @@ function checkCoins(): void {
   assert(coinsToBank(true, 33, 15) === 0, 'a replay does not add coins')
   assert(coinsToBank(true, 10, 0) === 0, 'a failed replay does not add coins')
   assert(coinsToBank(false, 10, 0) === 10, 'a first failed attempt keeps the smashed coins')
+  assert(depositCoins(false, 30, 0, 0) === 30, 'a first fail banks the smash')
+  assert(depositCoins(false, 40, 0, 30) === 10, 'a retry only banks smash above what that shelf already paid')
+  assert(depositCoins(false, 20, 0, 30) === 0, 'a smaller retry adds nothing')
+  assert(depositCoins(false, 33, 15, 30) === 18, 'a clear still pays the life bonus and any new smash')
+  assert(depositCoins(false, 33, 15, 0) === 48, 'a clean clear banks smash plus the life bonus')
+  assert(depositCoins(true, 40, 15, 10) === 0, 'a replay still banks nothing')
   assert(progressUnlocked(5, [1, 2, 3, 4, 5], 10) === 6, 'clearing the old finale unlocks the new level')
   assert(progressUnlocked(5, [1, 2, 3, 4], 10) === 5, 'an uncleared open level stays open')
   assert(progressUnlocked(10, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 10) === 10, 'a full clear stays on the last level')
@@ -66,6 +72,7 @@ function checkShop(): void {
   assert(legacy.armed === null, 'an older save has no loaded shot')
   assert(legacy.unlocked === 3 && legacy.cleared.join() === '1,2' && legacy.muted === true, 'an older save keeps progress')
   assert(legacy.best['1'] === 48, 'an older save keeps the best round')
+  assert(Object.keys(legacy.smashBanked).length === 0, 'an older save has no per-level smash record')
 
   const poor = buyPower({ coins: 10, armed: null }, 'blast')
   assert(!poor.ok && poor.short === 110 && poor.wallet.coins === 10 && poor.wallet.armed === null, 'a short bank buys nothing')
@@ -103,10 +110,12 @@ function checkShop(): void {
   const saved = loadSave()
   saved.coins = loaded.wallet.coins
   saved.armed = loaded.wallet.armed
+  saved.smashBanked = { '1': 30, bad: -1 }
   writeSave(saved)
   const reloaded = loadSave()
   assert(reloaded.coins === 40 && reloaded.armed === 'bouncy', 'a purchase survives a reload')
   assert(reloaded.cleared.join() === '1,2', 'a purchase keeps the cleared levels')
+  assert(reloaded.smashBanked['1'] === 30 && reloaded.smashBanked.bad === undefined, 'paid smash survives a reload')
   localStorage.setItem('lobshot.save.v1', JSON.stringify({ ...reloaded, armed: 'nope', coins: 9 }))
   const repaired = loadSave()
   assert(repaired.armed === null && repaired.coins === 9, 'an unknown load is dropped and the bank stays')

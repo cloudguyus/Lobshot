@@ -97,6 +97,7 @@ export class Ui {
   private resetTimer = 0
   private hudCoinValue = -1
   private hudRoundValue = -1
+  private shopFocus: PowerId | null = null
   private hudLivesShown = -1
   private hudMaxLives = 0
   private lifeDots: HTMLSpanElement[] = []
@@ -345,13 +346,7 @@ export class Ui {
     this.hud.hidden = false
     this.resultKicker.textContent = model.kicker
     this.resultTitle.textContent = model.title
-    this.resultBody.textContent = model.win
-      ? model.banked > 0
-        ? `Smashed ${model.smash}. Lives left add ${model.bonus}. This round ${model.round}.`
-        : `Smashed ${model.smash}. Lives left would add ${model.bonus}. Nothing new goes in the bank.`
-      : model.banked > 0
-        ? `Smashed ${model.smash}. Those coins stay on this device.`
-        : `Smashed ${model.smash}. Nothing new goes in the bank.`
+    this.resultBody.textContent = resultCopy(model)
     this.resultNote.textContent = model.note
     this.resultMarks.hidden = !model.win
     this.resultMarks.replaceChildren()
@@ -422,9 +417,18 @@ export class Ui {
       action.textContent =
         item.state === 'armed' ? 'Loaded' : item.state === 'short' ? `Need ${item.short} more` : 'Load'
       button.append(top, blurb, action)
-      if (item.state !== 'short') this.bind(button, () => this.handlers.buy(item.id))
+      if (item.state !== 'short') {
+        button.dataset.power = item.id
+        this.bind(button, () => {
+          this.shopFocus = item.id
+          this.handlers.buy(item.id)
+        })
+      }
       this.shopList.append(button)
     }
+    const focusId = this.shopFocus
+    this.shopFocus = null
+    if (focusId) this.shopList.querySelector<HTMLButtonElement>(`[data-power="${focusId}"]`)?.focus()
   }
 
   hideShop(): void {
@@ -508,6 +512,21 @@ function must<T extends Element>(parent: ParentNode, selector: string): T {
   const node = parent.querySelector<T>(selector)
   if (!node) throw new Error(`Missing ${selector}`)
   return node
+}
+
+function resultCopy(model: ResultModel): string {
+  if (model.win) {
+    if (model.banked <= 0) {
+      return `Smashed ${model.smash}. Lives left would add ${model.bonus}. Nothing new goes in the bank.`
+    }
+    if (model.banked < model.round) {
+      return `Smashed ${model.smash}. Lives left add ${model.bonus}. ${model.banked} new in the bank.`
+    }
+    return `Smashed ${model.smash}. Lives left add ${model.bonus}. This round ${model.round}.`
+  }
+  if (model.banked <= 0) return `Smashed ${model.smash}. Nothing new goes in the bank.`
+  if (model.banked < model.smash) return `Smashed ${model.smash}. ${model.banked} more go in the bank.`
+  return `Smashed ${model.smash}. Those coins stay on this device.`
 }
 
 function clampUnit(value: number): number {
