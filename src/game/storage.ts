@@ -1,4 +1,5 @@
 import { LEVELS } from './levels'
+import { isPowerId, type PowerId } from './powers'
 
 const KEY = 'lobshot.save.v1'
 
@@ -9,6 +10,8 @@ export interface Save {
   best: Record<string, number>
   cleared: number[]
   muted: boolean
+  /** A power bought and not yet fired. Missing on saves from before the shop. */
+  armed: PowerId | null
 }
 
 /** First clear banks the round. A replay keeps the device total where it is. */
@@ -18,7 +21,7 @@ export function coinsToBank(alreadyCleared: boolean, smash: number, bonus: numbe
 }
 
 export function freshSave(): Save {
-  return { v: 1, unlocked: 1, coins: 0, best: {}, cleared: [], muted: false }
+  return { v: 1, unlocked: 1, coins: 0, best: {}, cleared: [], muted: false, armed: null }
 }
 
 /**
@@ -58,6 +61,7 @@ export function loadSave(): Save {
       best,
       cleared,
       muted: record.muted === true,
+      armed: isPowerId(record.armed) ? record.armed : null,
     }
   } catch {
     return freshSave()

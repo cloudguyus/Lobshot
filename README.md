@@ -12,7 +12,8 @@ Physics is [cannon-es](https://github.com/pmndrs/cannon-es). Rendering is [Three
 - The round **Fire** button looses the current aim. On the first level a shot is already lined up.
 - Arrow keys change angle and power. Space or Enter fires.
 - Break every glazed piece and every marked stone before you spend five lives.
-- Coins from a failed attempt stay on the device. A clear adds a bonus for lives you did not spend.
+- Coins from a failed attempt stay on the device. A clear adds a bonus for lives you did not spend. The HUD shows the bank, and a shelf total until that attempt ends.
+- Shop, before a shot or between them, spends the bank on one loaded shot: Super Bouncy, Multi-shot, Exploding, or Heavy Clay. The next fire uses it, then it is gone.
 - Clearing a level unlocks the next one.
 
 ## Run locally
@@ -71,7 +72,8 @@ index.html              PWA metadata and the canvas shell
 src/game/sim.ts         cannon-es world, breaks, debris
 src/game/levels.ts      ten levels
 src/game/stage.ts       Three.js scene
-src/game/Game.ts        aim, lives, coins, screens
+src/game/Game.ts        aim, lives, coins, shop, screens
+src/game/powers.ts      one-shot loads and their prices
 src/game/storage.ts     localStorage save
 public/                 manifest and icons
 scripts/simulate.ts     proves each level is clearable
@@ -81,5 +83,5 @@ vercel.json             static build settings
 ## Limits
 
 - This repo was checked in desktop Chrome, including a tall window and a wide one, not on a physical iPhone.
-- The coin bank grows on the first clear of a level. A replay can raise the best round, and it leaves the bank as it is.
+- The coin bank grows on the first clear of a level. A replay can raise the best round, and it leaves the bank as it is. Power-ups spend that bank and are optional: the saved shots still clear every level without one.
 - Shot outcomes depend on the fixed physics step. After changing cannon-es or the tuning numbers, run `npm run solve` and commit the new `scripts/solutions.json`.

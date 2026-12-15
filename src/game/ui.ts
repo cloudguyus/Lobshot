@@ -7,6 +7,24 @@ export interface LevelButtonModel {
   best: number | null
 }
 
+import type { PowerId } from './powers'
+
+export interface ShopItemModel {
+  id: PowerId
+  name: string
+  blurb: string
+  price: number
+  state: 'buy' | 'armed' | 'short'
+  short: number
+}
+
+export interface ShopModel {
+  coins: number
+  pending: number
+  armed: boolean
+  items: ShopItemModel[]
+}
+
 export interface ResultAction {
   label: string
   primary?: boolean
@@ -34,6 +52,10 @@ interface Handlers {
   mute: () => void
   reset: () => void
   fire: () => void
+  shop: () => void
+  closeShop: () => void
+  buy: (id: PowerId) => void
+  refund: () => void
 }
 
 export class Ui {
@@ -47,6 +69,14 @@ export class Ui {
   private readonly powerFill: HTMLElement
   private readonly powerLabel: HTMLElement
   private readonly fireButton: HTMLButtonElement
+  private readonly shopButton: HTMLButtonElement
+  private readonly shopKicker: HTMLElement
+  private readonly shopName: HTMLElement
+  private readonly shopScrim: HTMLElement
+  private readonly shopBalance: HTMLElement
+  private readonly shopPending: HTMLElement
+  private readonly shopList: HTMLElement
+  private readonly shopRefund: HTMLButtonElement
   private readonly floaters: HTMLElement
   private readonly levelList: HTMLElement
   private readonly continueButton: HTMLButtonElement
@@ -54,6 +84,7 @@ export class Ui {
   private readonly hudKicker: HTMLElement
   private readonly hudName: HTMLElement
   private readonly hudCoins: HTMLElement
+  private readonly hudRound: HTMLElement
   private readonly hudLives: HTMLElement
   private readonly resultKicker: HTMLElement
   private readonly resultTitle: HTMLElement
@@ -64,7 +95,8 @@ export class Ui {
   private readonly resetButton: HTMLButtonElement
   private resetArmed = false
   private resetTimer = 0
-  private hudCoinText = ''
+  private hudCoinValue = -1
+  private hudRoundValue = -1
   private hudLivesShown = -1
   private hudMaxLives = 0
   private lifeDots: HTMLSpanElement[] = []
@@ -80,7 +112,10 @@ export class Ui {
           <h2 id="hud-name"></h2>
         </div>
         <div class="hud-side">
-          <p class="coin-count" id="hud-coins"></p>
+          <div class="coin-stack">
+            <p class="coin-count" id="hud-coins"></p>
+            <p class="round-coins" id="hud-round" hidden></p>
+          </div>
           <div class="lives" id="hud-lives" role="img"></div>
           <button type="button" class="text-btn" data-mute>Mute</button>
           <button type="button" class="text-btn" id="hud-levels">Levels</button>
@@ -92,6 +127,10 @@ export class Ui {
         <span id="power-label">0</span>
       </div>
       <button type="button" class="fire" id="fire" hidden>Fire</button>
+      <button type="button" class="shop-btn" id="shop-open" hidden>
+        <small id="shop-kicker">Shop</small>
+        <strong id="shop-name">Load</strong>
+      </button>
       <div id="floaters"></div>
       <div class="scrim" id="scrim">
         <div class="sheet" role="dialog" aria-modal="true">
@@ -102,6 +141,7 @@ export class Ui {
             <div class="stack">
               <button type="button" class="primary" id="continue">Play</button>
               <button type="button" class="secondary" id="open-levels">Levels</button>
+              <button type="button" class="secondary" id="title-shop">Shop</button>
             </div>
             <p class="fine" id="title-coins"></p>
             <button type="button" class="text-link" data-mute>Mute</button>
@@ -109,7 +149,10 @@ export class Ui {
           <section id="panel-levels" hidden>
             <div class="sheet-head">
               <h2>Levels</h2>
-              <button type="button" class="text-link" id="back">Back</button>
+              <div class="sheet-links">
+                <button type="button" class="text-link" id="levels-shop">Shop</button>
+                <button type="button" class="text-link" id="back">Back</button>
+              </div>
             </div>
             <div class="level-list" id="level-list"></div>
             <button type="button" class="text-link danger" id="reset">Reset this device</button>
@@ -124,6 +167,19 @@ export class Ui {
           </section>
         </div>
       </div>
+      <div class="scrim shop-scrim" id="shop" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+          <div class="sheet-head">
+            <h2 id="shop-title">Load a shot</h2>
+            <button type="button" class="text-link" id="shop-close">Close</button>
+          </div>
+          <p class="shop-balance" id="shop-balance"></p>
+          <p class="fine" id="shop-pending" hidden></p>
+          <p class="fine">Each load is one shot. It leaves the barrel on the next fire.</p>
+          <div class="shop-list" id="shop-list"></div>
+          <button type="button" class="secondary" id="shop-refund" hidden>Unload and refund</button>
+        </div>
+      </div>
     `
     this.scrim = must(parent, '#scrim')
     this.titlePanel = must(parent, '#panel-title')
@@ -135,6 +191,14 @@ export class Ui {
     this.powerFill = must(parent, '#power-fill')
     this.powerLabel = must(parent, '#power-label')
     this.fireButton = must(parent, '#fire')
+    this.shopButton = must(parent, '#shop-open')
+    this.shopKicker = must(parent, '#shop-kicker')
+    this.shopName = must(parent, '#shop-name')
+    this.shopScrim = must(parent, '#shop')
+    this.shopBalance = must(parent, '#shop-balance')
+    this.shopPending = must(parent, '#shop-pending')
+    this.shopList = must(parent, '#shop-list')
+    this.shopRefund = must(parent, '#shop-refund')
     this.floaters = must(parent, '#floaters')
     this.levelList = must(parent, '#level-list')
     this.continueButton = must(parent, '#continue')
@@ -142,6 +206,7 @@ export class Ui {
     this.hudKicker = must(parent, '#hud-kicker')
     this.hudName = must(parent, '#hud-name')
     this.hudCoins = must(parent, '#hud-coins')
+    this.hudRound = must(parent, '#hud-round')
     this.hudLives = must(parent, '#hud-lives')
     this.resultKicker = must(parent, '#result-kicker')
     this.resultTitle = must(parent, '#result-title')
@@ -156,6 +221,14 @@ export class Ui {
     this.bind(must(parent, '#back'), handlers.back)
     this.bind(must(parent, '#hud-levels'), handlers.levels)
     this.bind(this.fireButton, handlers.fire)
+    this.bind(this.shopButton, handlers.shop)
+    this.bind(must(parent, '#title-shop'), handlers.shop)
+    this.bind(must(parent, '#levels-shop'), handlers.shop)
+    this.bind(must(parent, '#shop-close'), handlers.closeShop)
+    this.bind(this.shopRefund, handlers.refund)
+    this.shopScrim.addEventListener('click', (event) => {
+      if (event.target === this.shopScrim) handlers.closeShop()
+    })
     this.bind(this.resetButton, () => this.armReset())
     for (const button of parent.querySelectorAll<HTMLButtonElement>('[data-mute]')) {
       this.bind(button, handlers.mute)
@@ -176,8 +249,8 @@ export class Ui {
     this.resultPanel.hidden = true
     this.hud.hidden = true
     this.continueButton.textContent = continueLabel
-    this.titleCoins.textContent =
-      coins > 0 ? `${coins} coins on this device.` : 'Progress stays on this device.'
+    this.setTitleCoins(coins)
+    this.shopButton.hidden = true
     this.setCoach(null)
     this.setPower(null)
     this.setFireVisible(false)
@@ -212,6 +285,7 @@ export class Ui {
       this.bind(button, () => this.handlers.start(level.id))
       this.levelList.append(button)
     }
+    this.shopButton.hidden = true
     this.setCoach(null)
     this.setPower(null)
     this.setFireVisible(false)
@@ -225,11 +299,23 @@ export class Ui {
     this.setFireVisible(true)
   }
 
-  setHud(coins: number, lives: number, maxLives: number): void {
-    const coinText = String(coins)
-    if (coinText !== this.hudCoinText) {
-      this.hudCoinText = coinText
-      this.hudCoins.textContent = coinText
+  setTitleCoins(coins: number): void {
+    this.titleCoins.textContent = coins > 0 ? `${coins} coins on this device.` : 'Progress stays on this device.'
+  }
+
+  setHud(coins: number, round: number, lives: number, maxLives: number): void {
+    if (coins !== this.hudCoinValue || round !== this.hudRoundValue) {
+      this.hudCoinValue = coins
+      this.hudRoundValue = round
+      this.hudCoins.textContent = String(coins)
+      this.hudCoins.setAttribute('aria-label', `${coins} coins`)
+      if (round > 0) {
+        this.hudRound.hidden = false
+        this.hudRound.textContent = `+${round} this shelf`
+      } else {
+        this.hudRound.hidden = true
+        this.hudRound.textContent = ''
+      }
     }
     if (maxLives !== this.hudMaxLives) {
       this.hudMaxLives = maxLives
@@ -286,9 +372,63 @@ export class Ui {
       this.bind(button, action.run)
       this.resultActions.append(button)
     }
+    this.shopButton.hidden = true
     this.setCoach(null)
     this.setPower(null)
     this.setFireVisible(false)
+  }
+
+  setShopLauncher(visible: boolean, kicker: string, name: string, armed: boolean): void {
+    const changed =
+      this.shopButton.hidden === visible ||
+      this.shopKicker.textContent !== kicker ||
+      this.shopName.textContent !== name ||
+      this.shopButton.dataset.armed !== String(armed)
+    if (!changed) return
+    this.shopButton.hidden = !visible
+    this.shopKicker.textContent = kicker
+    this.shopName.textContent = name
+    this.shopButton.dataset.armed = String(armed)
+    this.shopButton.setAttribute('aria-pressed', String(armed))
+    this.shopButton.setAttribute('aria-label', armed ? `${name} loaded. Open shop.` : 'Open the shop')
+  }
+
+  showShop(model: ShopModel): void {
+    this.shopScrim.hidden = false
+    this.shopBalance.textContent = `${model.coins} in the bank`
+    this.shopPending.hidden = model.pending <= 0
+    this.shopPending.textContent =
+      model.pending > 0 ? `${model.pending} from this shelf land in the bank when the level ends.` : ''
+    this.shopRefund.hidden = !model.armed
+    this.shopList.replaceChildren()
+    for (const item of model.items) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = item.state === 'armed' ? 'shop-item is-armed' : 'shop-item'
+      button.disabled = item.state === 'short'
+      const top = document.createElement('span')
+      top.className = 'shop-item-top'
+      const name = document.createElement('span')
+      name.textContent = item.name
+      const price = document.createElement('span')
+      price.className = 'price-coin'
+      price.textContent = String(item.price)
+      top.append(name, price)
+      const blurb = document.createElement('span')
+      blurb.className = 'shop-blurb'
+      blurb.textContent = item.blurb
+      const action = document.createElement('span')
+      action.className = 'shop-action'
+      action.textContent =
+        item.state === 'armed' ? 'Loaded' : item.state === 'short' ? `Need ${item.short} more` : 'Load'
+      button.append(top, blurb, action)
+      if (item.state !== 'short') this.bind(button, () => this.handlers.buy(item.id))
+      this.shopList.append(button)
+    }
+  }
+
+  hideShop(): void {
+    this.shopScrim.hidden = true
   }
 
   setCoach(text: string | null): void {
