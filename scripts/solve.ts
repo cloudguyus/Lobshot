@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { anglesFromPoint, muzzleOf, powerFromSpeed } from '../src/game/ballistics'
 import { LEVELS } from '../src/game/levels'
 import { Simulation } from '../src/game/sim'
@@ -22,7 +22,7 @@ const speeds = [8.2, 10.6, 12.6, 14.4]
 const cache = new Map<string, Result>()
 
 function keyOf(shots: Shot[]): string {
-  return shots.map((shot) => `${shot.angle.toFixed(3)},${shot.power.toFixed(2)}`).join('|')
+  return shots.map((shot) => `${shot.angle.toFixed(6)},${shot.power.toFixed(6)}`).join('|')
 }
 
 function play(level: LevelDef, shots: Shot[]): Result {
@@ -144,9 +144,22 @@ function solve(level: LevelDef, offsets: number[]): Shot[] | null {
   return null
 }
 
-const levels: Record<string, Shot[]> = {}
+const onlyArg = process.argv.indexOf('--level')
+const only =
+  onlyArg >= 0
+    ? new Set(
+        (process.argv[onlyArg + 1] ?? '')
+          .split(',')
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id)),
+      )
+    : null
+const levels: Record<string, Shot[]> = only
+  ? (JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8')) as { levels: Record<string, Shot[]> }).levels
+  : {}
 let failed = false
 for (const level of LEVELS) {
+  if (only && !only.has(level.id)) continue
   console.log(`Solving ${level.id} ${level.name}`)
   cache.clear()
   const started = Date.now()

@@ -120,6 +120,15 @@ button:focus-visible {
   color: #ffe7a8;
 }
 
+.chain-count {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffe7a8;
+}
+
 .coin-count::before,
 .mark.on {
   background: radial-gradient(circle at 35% 35%, #ffe7a8, #e2a63b 55%, #a56b12);

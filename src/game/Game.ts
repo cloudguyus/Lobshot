@@ -5,6 +5,7 @@ import { LEVELS, levelById } from './levels'
 import { Simulation } from './sim'
 import { Stage } from './stage'
 import { BALL_TINT, POWER, POWERS, buyPower, consumePower, loadedLabel, powerById, refundPower, type PowerId } from './powers'
+import { chainMultiplier } from './chain'
 import { depositCoins, freshSave, loadSave, writeSave, type Save } from './storage'
 import { TUNING } from './tuning'
 import { Ui, type LevelButtonModel } from './ui'
@@ -165,6 +166,7 @@ export class Game {
       this.stage.setTrajectory([])
       this.stage.setLoaded(true)
     } else if (this.mode === 'aim' && this.sim) {
+      this.sim.noteIdle(dt)
       this.stage.setCannon(this.level.cannon.x, this.level.cannon.y, this.input.angle)
       const showArc = Boolean(this.level.hint && !this.input.interacted) || this.input.interacted || this.input.dragging
       this.stage.setTrajectory(showArc ? this.previewPoints() : [])
@@ -178,6 +180,7 @@ export class Game {
 
     if (this.sim && (this.mode === 'aim' || this.mode === 'flight')) {
       this.ui.setHud(this.save.coins, this.unbankedCoins(), this.sim.lives, TUNING.lives)
+      this.ui.setChain(this.sim.chainShown())
     }
     if (this.sim) this.stage.sync(this.sim.actors)
     this.stage.render()
@@ -412,8 +415,9 @@ export class Game {
       }
       const at = this.stage.project(event.x, event.y)
       if (event.coins > 0) this.ui.floater(at.x, at.y, `+${event.coins}`)
+      const multiplier = chainMultiplier(event.chain)
+      if (multiplier >= 2) this.ui.floater(at.x, at.y - 28, `x${multiplier} CHAIN!`)
       this.breaksThisShot += 1
-      if (this.breaksThisShot === 2) this.ui.floater(at.x, at.y - 28, 'Chain')
       if (event.kind === 'stone') this.audio.stone()
       else this.audio.clay()
       this.stage.kick(event.kind === 'stone' ? 0.2 : 0.11)

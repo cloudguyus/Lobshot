@@ -85,6 +85,7 @@ export class Ui {
   private readonly hudName: HTMLElement
   private readonly hudCoins: HTMLElement
   private readonly hudRound: HTMLElement
+  private readonly hudChain: HTMLElement
   private readonly hudLives: HTMLElement
   private readonly resultKicker: HTMLElement
   private readonly resultTitle: HTMLElement
@@ -97,6 +98,7 @@ export class Ui {
   private resetTimer = 0
   private hudCoinValue = -1
   private hudRoundValue = -1
+  private hudChainValue = -1
   private shopFocus: PowerId | null = null
   private hudLivesShown = -1
   private hudMaxLives = 0
@@ -116,6 +118,7 @@ export class Ui {
           <div class="coin-stack">
             <p class="coin-count" id="hud-coins"></p>
             <p class="round-coins" id="hud-round" hidden></p>
+            <p class="chain-count" id="hud-chain" hidden></p>
           </div>
           <div class="lives" id="hud-lives" role="img"></div>
           <button type="button" class="text-btn" data-mute>Mute</button>
@@ -208,6 +211,7 @@ export class Ui {
     this.hudName = must(parent, '#hud-name')
     this.hudCoins = must(parent, '#hud-coins')
     this.hudRound = must(parent, '#hud-round')
+    this.hudChain = must(parent, '#hud-chain')
     this.hudLives = must(parent, '#hud-lives')
     this.resultKicker = must(parent, '#result-kicker')
     this.resultTitle = must(parent, '#result-title')
@@ -338,6 +342,18 @@ export class Ui {
     this.hudLives.setAttribute('aria-label', `${lives} of ${maxLives} lives left`)
   }
 
+  setChain(multiplier: number): void {
+    if (multiplier === this.hudChainValue) return
+    this.hudChainValue = multiplier
+    if (multiplier >= 2) {
+      this.hudChain.hidden = false
+      this.hudChain.textContent = `x${multiplier} chain`
+    } else {
+      this.hudChain.hidden = true
+      this.hudChain.textContent = ''
+    }
+  }
+
   showResult(model: ResultModel): void {
     this.placeScrim('bottom')
     this.titlePanel.hidden = true
@@ -368,6 +384,7 @@ export class Ui {
       this.resultActions.append(button)
     }
     this.shopButton.hidden = true
+    this.setChain(0)
     this.setCoach(null)
     this.setPower(null)
     this.setFireVisible(false)

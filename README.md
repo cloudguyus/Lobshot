@@ -12,7 +12,7 @@ Physics is [cannon-es](https://github.com/pmndrs/cannon-es). Rendering is [Three
 - The round **Fire** button looses the current aim. On the first level a shot is already lined up.
 - Arrow keys change angle and power. Space or Enter fires.
 - Break every glazed piece and every marked stone before you spend five lives.
-- Coins from a failed attempt stay on the device, up to the most that shelf has already paid. Trying again only adds what you smash beyond that. A clear adds a bonus for lives you did not spend. The HUD shows the bank, and any new shelf coins until the attempt ends.
+- Coins from a failed attempt stay on the device, up to the most that shelf has already paid. Trying again only adds what you smash beyond that. A clear adds a bonus for lives you did not spend. Smashes within about a second chain: the next one pays twice, then three times, up to five. The HUD shows the bank, the new shelf coins, and the chain.
 - Shop, before a shot or between them, spends the bank on one loaded shot: Super Bouncy, Multi-shot, Exploding, or Heavy Clay. The next fire uses it, then it is gone.
 - Clearing a level unlocks the next one.
 
@@ -83,5 +83,5 @@ vercel.json             static build settings
 ## Limits
 
 - This repo was checked in desktop Chrome, including a tall window and a wide one, not on a physical iPhone.
-- The coin bank grows from smash coins a shelf has not already paid, plus a life bonus on the first clear. A replay can raise the best round, and it leaves the bank as it is. Power-ups spend that bank and are optional: the saved shots still clear every level without one.
+- The coin bank grows from smash coins a shelf has not already paid, plus a life bonus on the first clear. Close smashes chain up to 5×. A replay can raise the best round, and it leaves the bank as it is. A loss on an uncleared level still banks those coins. Power-ups spend that bank and are optional: the saved shots still clear every level without one.
 - Shot outcomes depend on the fixed physics step. After changing cannon-es or the tuning numbers, run `npm run solve` and commit the new `scripts/solutions.json`.

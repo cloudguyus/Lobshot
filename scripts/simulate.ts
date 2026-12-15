@@ -1,10 +1,11 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { anglesFromPoint } from '../src/game/ballistics'
 import { LEVELS } from '../src/game/levels'
+import { CHAIN_CAP, CHAIN_WINDOW, chainMultiplier, chainPayout, chainStep } from '../src/game/chain'
 import { POWER, POWERS, buyPower, consumePower, powerById, refundPower, type PowerId } from '../src/game/powers'
 import { coinsToBank, depositCoins, freshSave, loadSave, progressUnlocked, writeSave } from '../src/game/storage'
 import { Simulation } from '../src/game/sim'
-import { SPECS, TUNING } from '../src/game/tuning'
+import { RESTITUTION, SPECS, TUNING } from '../src/game/tuning'
 import type { LevelDef, Shot } from '../src/game/types'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -22,6 +23,12 @@ function checkCoins(): void {
   assert(depositCoins(false, 33, 15, 30) === 18, 'a clear still pays the life bonus and any new smash')
   assert(depositCoins(false, 33, 15, 0) === 48, 'a clean clear banks smash plus the life bonus')
   assert(depositCoins(true, 40, 15, 10) === 0, 'a replay still banks nothing')
+  assert(CHAIN_WINDOW >= 0.75 && CHAIN_WINDOW <= 1, 'the chain window is about a second')
+  assert(chainStep(0, 0) === 1 && chainStep(1, CHAIN_WINDOW) === 2, 'a smash inside the window extends the chain')
+  assert(chainStep(3, CHAIN_WINDOW + 0.01) === 1, 'a longer gap starts a new chain')
+  assert(chainPayout(8, 1) === 8 && chainPayout(8, 2) === 16 && chainPayout(8, 3) === 24, 'the nth smash pays n times')
+  assert(chainPayout(20, CHAIN_CAP) === 20 * CHAIN_CAP, 'the cap still pays')
+  assert(chainPayout(20, CHAIN_CAP + 4) === 20 * CHAIN_CAP && chainMultiplier(CHAIN_CAP + 4) === CHAIN_CAP, 'the chain multiplier caps')
   assert(progressUnlocked(5, [1, 2, 3, 4, 5], 10) === 6, 'clearing the old finale unlocks the new level')
   assert(progressUnlocked(5, [1, 2, 3, 4], 10) === 5, 'an uncleared open level stays open')
   assert(progressUnlocked(10, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 10) === 10, 'a full clear stays on the last level')
@@ -75,32 +82,32 @@ function checkShop(): void {
   assert(Object.keys(legacy.smashBanked).length === 0, 'an older save has no per-level smash record')
 
   const poor = buyPower({ coins: 10, armed: null }, 'blast')
-  assert(!poor.ok && poor.short === 110 && poor.wallet.coins === 10 && poor.wallet.armed === null, 'a short bank buys nothing')
-  const loaded = buyPower({ coins: 100, armed: null }, 'bouncy')
-  assert(loaded.ok && loaded.wallet.coins === 40 && loaded.wallet.armed === 'bouncy', 'super bouncy costs 60')
+  assert(!poor.ok && poor.short === 100 && poor.wallet.coins === 10 && poor.wallet.armed === null, 'a short bank buys nothing')
+  const loaded = buyPower({ coins: 80, armed: null }, 'bouncy')
+  assert(loaded.ok && loaded.wallet.coins === 40 && loaded.wallet.armed === 'bouncy', 'super bouncy costs 40')
   const same = buyPower(loaded.wallet, 'bouncy')
   assert(same.ok && same.wallet.coins === 40 && same.wallet.armed === 'bouncy', 'loading the same shot does not charge again')
   const swapShort = buyPower({ coins: 20, armed: 'bouncy' }, 'blast')
   assert(!swapShort.ok && swapShort.wallet.coins === 20 && swapShort.wallet.armed === 'bouncy', 'a swap that is still short leaves the load')
   const swapped = buyPower({ coins: 70, armed: 'bouncy' }, 'blast')
-  assert(swapped.ok && swapped.wallet.coins === 10 && swapped.wallet.armed === 'blast', 'a swap refunds the previous load')
+  assert(swapped.ok && swapped.wallet.coins === 0 && swapped.wallet.armed === 'blast', 'a swap refunds the previous load')
   const refunded = refundPower(swapped.wallet)
-  assert(refunded.coins === 130 && refunded.armed === null, 'unload returns the price')
+  assert(refunded.coins === 110 && refunded.armed === null, 'unload returns the price')
   const spent = consumePower({ coins: 40, armed: 'heavy' })
   assert(spent.coins === 40 && spent.armed === null, 'firing keeps the coins spent and clears the load')
   const idle = consumePower({ coins: 40, armed: null })
   assert(idle.coins === 40 && idle.armed === null, 'firing with nothing loaded changes nothing')
 
-  const oneClear = shelfCoins(LEVELS[0]) + TUNING.lifeBonus * 3
-  const twoClears = oneClear + shelfCoins(LEVELS[1]) + TUNING.lifeBonus * 3
-  for (const power of POWERS) {
+  const priceOrder = ['bouncy', 'heavy', 'multi', 'blast'] as const
+  for (let i = 1; i < priceOrder.length; i++) {
     assert(
-      power.price >= Math.round(oneClear * 0.95) && power.price <= Math.round(twoClears * 1.35),
-      `${power.name} costs ${power.price}, outside one or two early clears (${oneClear}–${twoClears})`,
+      powerById(priceOrder[i]).price > powerById(priceOrder[i - 1]).price,
+      'power prices stay in the same order',
     )
   }
-  assert(powerById('bouncy').price === 60 && powerById('heavy').price === 75, 'bouncy and heavy prices')
-  assert(powerById('multi').price === 100 && powerById('blast').price === 120, 'multi and blast prices')
+  assert(powerById('bouncy').price === 40 && powerById('heavy').price === 55, 'bouncy and heavy prices')
+  assert(powerById('multi').price === 80 && powerById('blast').price === 110, 'multi and blast prices')
+  assert(POWERS.length === 4, 'four loads')
   assert(POWER.blastDamage < SPECS.stone.health, 'a blast alone does not erase a stone')
   assert(
     POWER.blastDamage * (1 - 0.9 / POWER.blastRadius) >= SPECS.pot.health,
@@ -187,7 +194,10 @@ function checkPowers(): void {
   bouncy.settle()
   const bouncyWood = pairRestitution(bouncy, 'bouncy', 'wood')
   const plainWood = pairRestitution(bouncy, 'ball', 'wood')
-  assert(bouncyWood >= 0.8 && bouncyWood > plainWood * 3, 'bouncy restitution is much higher than a normal ball')
+  assert(plainWood === RESTITUTION.ballWood && plainWood > 0.22, 'the everyday ball bounces off wood more than before')
+  assert(pairRestitution(bouncy, 'ball', 'clay') === RESTITUTION.ballClay && RESTITUTION.ballClay > 0.06, 'the ball caroms off clay')
+  assert(pairRestitution(bouncy, 'clay', 'clay') === RESTITUTION.clayClay && RESTITUTION.clayClay > 0.02, 'pots carom off each other')
+  assert(bouncyWood >= 0.8 && bouncyWood >= plainWood + 0.4, 'super bouncy is clearly bouncier than the new base')
   bouncy.arm('bouncy')
   bouncy.fire(Math.PI / 2, 0.45)
   let peak = 0
@@ -225,8 +235,9 @@ function checkPowers(): void {
   blast.step(TUNING.fixedDt)
   const pots = blast.events.filter((event) => event.type === 'break' && event.kind === 'pot')
   assert(pots.length === 2, `blast should break both pots, broke ${pots.length}`)
-  assert(pots.every((event) => event.type === 'break' && event.coins === spec.coins), 'each pot pays its coin value')
-  assert(blast.coins === spec.coins * 2, 'pot coins add up on the shot')
+  assert(pots[0].type === 'break' && pots[0].base === spec.coins && pots[0].chain === 1 && pots[0].coins === spec.coins, 'the first pot pays face value')
+  assert(pots[1].type === 'break' && pots[1].base === spec.coins && pots[1].chain === 2 && pots[1].coins === spec.coins * 2, 'the second pot in the same instant is a chain')
+  assert(blast.coins === spec.coins * 3, 'pot coins add up on the shot')
   assert(blast.events.some((event) => event.type === 'blast'), 'the blast is visible to the renderer')
   assert(blast.armed === null && blast.balls.length === 0, 'the exploding ball is spent')
   assert(blast.fire(Math.PI / 2, 0.3), 'the shot after a blast is available')
@@ -436,8 +447,28 @@ function main(): void {
       }
       throw new Error(`${level.name} still has ${sim.remainingRequired()} targets`)
     }
-    const coined = shelfCoins(level)
-    assert(sim.coins === coined, `${level.name} coined ${sim.coins}, expected ${coined} for every break`)
+    let base = 0
+    let paid = 0
+    for (const event of sim.events) {
+      if (event.type !== 'break') continue
+      assert(event.kind in SPECS, `${level.name} broke a ${event.kind}`)
+      const spec = SPECS[event.kind as keyof typeof SPECS]
+      assert(event.base === spec.coins, `${level.name} ${event.kind} base ${event.base}`)
+      assert(event.coins === chainPayout(event.base, event.chain), `${level.name} chain payout`)
+      base += event.base
+      paid += event.coins
+    }
+    assert(base === shelfCoins(level), `${level.name} broke every piece`)
+    assert(sim.coins === paid, `${level.name} coined ${sim.coins}, events sum to ${paid}`)
+    if (level.id === 1) {
+      const earned = sim.coins + sim.lives * TUNING.lifeBonus
+      assert(shots.length >= 2, 'level 1’s saved clear is not a one-shot')
+      assert(
+        earned >= powerById('bouncy').price,
+        `level 1 clear earns ${earned}, under the cheapest load ${powerById('bouncy').price}`,
+      )
+      console.log(`Level 1 first clear banks ${earned} (smash ${sim.coins} + lives ${sim.lives * TUNING.lifeBonus})`)
+    }
     console.log(
       `Level ${level.id} ${level.name}: cleared in ${shots.length} shots, ${sim.lives} lives left, ${sim.coins} coins`,
     )

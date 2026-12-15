@@ -1,4 +1,4 @@
-/** One loaded shot, bought from the coin bank. Prices sit around one or two early clears. */
+/** One loaded shot. The cheapest fits a normal level 1 clear; chains help reach the rest. */
 
 export const POWER_IDS = ['bouncy', 'multi', 'blast', 'heavy'] as const
 
@@ -37,7 +37,7 @@ export const POWERS: readonly PowerDef[] = [
     name: 'Super Bouncy',
     short: 'Bouncy',
     blurb: 'Much more rebound, and it keeps bouncing before it settles.',
-    price: 60,
+    price: 40,
     color: '#ffd15c',
   },
   {
@@ -45,7 +45,7 @@ export const POWERS: readonly PowerDef[] = [
     name: 'Multi-shot',
     short: 'Multi',
     blurb: 'One launch splits into three balls.',
-    price: 100,
+    price: 80,
     color: '#b7e0d4',
   },
   {
@@ -53,7 +53,7 @@ export const POWERS: readonly PowerDef[] = [
     name: 'Exploding',
     short: 'Blast',
     blurb: 'Detonates on a hit, or on a short fuse. Nearby pots break.',
-    price: 120,
+    price: 110,
     color: '#ff6a45',
   },
   {
@@ -61,7 +61,7 @@ export const POWERS: readonly PowerDef[] = [
     name: 'Heavy Clay',
     short: 'Heavy',
     blurb: 'A denser ball that hits harder. Useful on a stone.',
-    price: 75,
+    price: 55,
     color: '#9c9186',
   },
 ]

@@ -1,7 +1,8 @@
 import * as CANNON from 'cannon-es'
 import { clampAngle, muzzleOf, speedFromPower, type Aabb } from './ballistics'
+import { CHAIN_WINDOW, chainMultiplier, chainPayout, chainStep } from './chain'
 import { POWER, powerById, type PowerId } from './powers'
-import { GLAZES, SPECS, TUNING, isBreakKind, type BreakKind } from './tuning'
+import { GLAZES, RESTITUTION, SPECS, TUNING, isBreakKind, type BreakKind } from './tuning'
 import type { Kind, LevelDef, LevelObject } from './types'
 
 const GROUP = {
@@ -54,7 +55,12 @@ export interface BreakEvent {
   type: 'break'
   x: number
   y: number
+  /** Coins paid, including the chain multiplier. */
   coins: number
+  /** Piece value before the chain multiplier. */
+  base: number
+  /** 1 for a fresh smash, then 2, 3, … while the chain holds. */
+  chain: number
   kind: Kind
   id: string
 }
@@ -101,6 +107,9 @@ export class Simulation {
   lives = TUNING.lives
   coins = 0
   calmTime = 0
+  /** Sim seconds. Aiming advances this too, so a pause can break a chain. */
+  time = 0
+  chainLength = 0
   /** The next shot. Cleared when that shot actually leaves the barrel. */
   armed: PowerId | null = null
 
@@ -118,6 +127,7 @@ export class Simulation {
   private seq = 1
   private glaze = 0
   private shardCount = 0
+  private lastBreakAt = -1
 
   constructor(readonly level: LevelDef) {
     this.rng = mulberry32(level.id * 100003 + 17)
@@ -139,21 +149,21 @@ export class Simulation {
     this.world.broadphase = new CANNON.NaiveBroadphase()
     this.world.defaultContactMaterial.friction = 0.4
     this.world.defaultContactMaterial.restitution = 0.05
-    this.pair(this.ballMat, this.clayMat, 0.22, 0.06)
-    this.pair(this.ballMat, this.stoneMat, 0.28, 0.04)
-    this.pair(this.ballMat, this.woodMat, 0.32, 0.22)
+    this.pair(this.ballMat, this.clayMat, 0.22, RESTITUTION.ballClay)
+    this.pair(this.ballMat, this.stoneMat, 0.28, RESTITUTION.ballStone)
+    this.pair(this.ballMat, this.woodMat, 0.32, RESTITUTION.ballWood)
     this.pair(this.bouncyMat, this.clayMat, 0.1, POWER.bouncyRestitution)
     this.pair(this.bouncyMat, this.stoneMat, 0.14, POWER.bouncyRestitution)
     this.pair(this.bouncyMat, this.woodMat, 0.1, POWER.bouncyRestitution)
     this.pair(this.heavyMat, this.clayMat, 0.4, POWER.heavyRestitution)
     this.pair(this.heavyMat, this.stoneMat, 0.45, POWER.heavyRestitution)
     this.pair(this.heavyMat, this.woodMat, 0.42, POWER.heavyRestitution)
-    this.pair(this.clayMat, this.woodMat, 0.72, 0.01)
-    this.pair(this.clayMat, this.clayMat, 0.5, 0.02)
-    this.pair(this.stoneMat, this.woodMat, 0.78, 0.01)
-    this.pair(this.stoneMat, this.clayMat, 0.55, 0.02)
-    this.pair(this.stoneMat, this.stoneMat, 0.6, 0.01)
-    this.pair(this.woodMat, this.woodMat, 0.65, 0.02)
+    this.pair(this.clayMat, this.woodMat, 0.72, RESTITUTION.clayWood)
+    this.pair(this.clayMat, this.clayMat, 0.5, RESTITUTION.clayClay)
+    this.pair(this.stoneMat, this.woodMat, 0.78, RESTITUTION.stoneWood)
+    this.pair(this.stoneMat, this.clayMat, 0.55, RESTITUTION.stoneClay)
+    this.pair(this.stoneMat, this.stoneMat, 0.6, RESTITUTION.stoneStone)
+    this.pair(this.woodMat, this.woodMat, 0.65, RESTITUTION.woodWood)
 
     this.addBounds()
     for (const object of level.objects) this.addObject(object)
@@ -201,7 +211,22 @@ export class Simulation {
     this.breakQueue.length = 0
     this.impacts.length = 0
     this.calmTime = 0
+    this.time = 0
+    this.chainLength = 0
+    this.lastBreakAt = -1
     return drift
+  }
+
+  /** Wall-clock seconds while the world is not stepping, so aiming can end a chain. */
+  noteIdle(dt: number): void {
+    if (dt > 0) this.time += dt
+  }
+
+  /** Multiplier to show, or 0 once the chain window has passed. */
+  chainShown(): number {
+    if (this.chainLength < 2 || this.lastBreakAt < 0) return 0
+    if (this.time - this.lastBreakAt > CHAIN_WINDOW) return 0
+    return chainMultiplier(this.chainLength)
   }
 
   wakeAll(): void {
@@ -224,6 +249,7 @@ export class Simulation {
   }
 
   step(dt: number): void {
+    this.time += dt
     this.world.step(dt)
     this.flushBreaks()
     this.updateBalls(dt)
@@ -417,8 +443,21 @@ export class Simulation {
     const vx = actor.hitVx
     const vy = actor.hitVy
     const kind = actor.kind
-    if (actor.coins > 0) this.coins += actor.coins
-    this.events.push({ type: 'break', x, y, coins: actor.coins, kind, id: actor.id })
+    const gap = this.lastBreakAt < 0 ? Number.POSITIVE_INFINITY : this.time - this.lastBreakAt
+    this.chainLength = chainStep(this.chainLength, gap)
+    this.lastBreakAt = this.time
+    const paid = chainPayout(actor.coins, this.chainLength)
+    if (paid > 0) this.coins += paid
+    this.events.push({
+      type: 'break',
+      x,
+      y,
+      coins: paid,
+      base: actor.coins,
+      chain: this.chainLength,
+      kind,
+      id: actor.id,
+    })
     this.removeActor(actor)
     this.spawnShards(kind, color, span, x, y, vx, vy)
     this.wakeAll()
