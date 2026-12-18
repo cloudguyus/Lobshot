@@ -14,7 +14,7 @@ Physics is [cannon-es](https://github.com/pmndrs/cannon-es). Rendering is [Three
 - Break every glazed piece and every marked stone before you spend five lives.
 - Coins from a failed attempt stay on the device, up to the most that shelf has already paid. Trying again only adds what you smash beyond that. A clear adds a bonus for lives you did not spend. Smashes within about a second chain: the next one pays twice, then three times, up to five. The HUD shows the bank, the new shelf coins, and the chain.
 - Shop, before a shot or between them, spends the bank on one loaded shot: Super Bouncy, Multi-shot, Exploding, or Heavy Clay. The next fire uses it, then it is gone.
-- Themes sit on the title, the level list, the shop, and a button under the level name. Original is the kiln yard. Pirate dresses the same shelves as a cove: an iron cannon, chests, skulls, rum, barrels, and doubloons. The choice is kept in the save. Shots, hitboxes, and coin rates do not change.
+- Themes sit on the title, the level list, the shop, and a button under the level name. Original is the kiln yard. Pirate dresses the same shelves as a cove: an iron cannon, chests, skulls, rum, barrels, and doubloons. Christmas dresses them as a winter evening: a snowball launcher, presents, candy canes, ornaments, stockings, and stars. The choice is kept in the save. Shots, hitboxes, and coin rates do not change.
 - Clearing a level unlocks the next one.
 
 ## Run locally

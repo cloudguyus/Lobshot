@@ -8,7 +8,7 @@ export interface LevelButtonModel {
 }
 
 import type { PowerId } from './powers'
-import { cycleTheme, isThemeId, themeById, themeCopy, THEMES, type ThemeId } from './theme'
+import { cycleTheme, isThemeId, themeById, themeCopy, themeMetaColor, THEMES, type ThemeId } from './theme'
 
 export interface ShopItemModel {
   id: PowerId
@@ -268,7 +268,7 @@ export class Ui {
     this.theme = id
     document.documentElement.dataset.theme = id
     const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', id === 'pirate' ? '#1c3358' : '#1b2438')
+    if (meta) meta.setAttribute('content', themeMetaColor(id))
     const copy = themeCopy(id)
     this.titleEyebrow.textContent = copy.eyebrow
     this.titleTag.textContent = copy.tag
