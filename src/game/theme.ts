@@ -3,7 +3,7 @@
  * `original` is the kiln yard. Anything unrecognized stays on `original`.
  */
 
-export const THEME_IDS = ['original', 'pirate'] as const
+export const THEME_IDS = ['original', 'pirate', 'christmas'] as const
 
 export type ThemeId = (typeof THEME_IDS)[number]
 
@@ -18,6 +18,7 @@ export interface ThemeDef {
 export const THEMES: readonly ThemeDef[] = [
   { id: 'original', name: 'Original', blurb: 'The kiln yard.' },
   { id: 'pirate', name: 'Pirate', blurb: 'A cove, a cannon, and doubloons.' },
+  { id: 'christmas', name: 'Christmas', blurb: 'A snowy evening, a sleigh cannon, and stars.' },
 ]
 
 export interface ResultNumbers {
@@ -106,6 +107,38 @@ const PIRATE_COPY: ThemeCopy = {
   resultBody: pirateResult,
 }
 
+const CHRISTMAS_COPY: ThemeCopy = {
+  eyebrow: 'Winter evening',
+  tag: 'A pocket cannon for the snow.',
+  shopTitle: 'Pack a snowball',
+  shopNote: 'Each load is one shot. It leaves the launcher on the next fire.',
+  winKicker: 'Shelf clear',
+  loseKicker: 'Out of snow',
+  loseTitle: 'The snow holds.',
+  noteReplay: 'Already cleared. The tin stays as it is.',
+  noteBest: 'Best night on this device.',
+  noteFailReplay: 'Already cleared. The tin stays as it is.',
+  noteFail: 'Five shots a shelf. The targets reset when you try again.',
+  deviceLine: (coins) => (coins > 0 ? `${coins} stars on this device.` : 'The tin stays on this device.'),
+  coinAria: (coins) => `${coins} stars`,
+  bankLine: (coins) => `${coins} stars in the tin`,
+  pendingLine: (pending) => `${pending} stars from this shelf land in the tin when the level ends.`,
+  roundLine: (round) => `+${round} this shelf`,
+  chainHud: (multiplier) => `x${multiplier} carol`,
+  floaterCoin: (coins) => `+${coins} ★`,
+  floaterChain: (multiplier) => `x${multiplier} CAROL!`,
+  noteBestNamed: (best) => `Best ${best}.`,
+  marksLabel: (marks) => `${marks} of 3 holly marks`,
+  hudTheme: (name) => `Theme: ${name}. Switches the look.`,
+  resultBody: christmasResult,
+}
+
+const COPY: Record<ThemeId, ThemeCopy> = {
+  original: ORIGINAL_COPY,
+  pirate: PIRATE_COPY,
+  christmas: CHRISTMAS_COPY,
+}
+
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value)
 }
@@ -122,7 +155,14 @@ export function themeById(id: ThemeId): ThemeDef {
 }
 
 export function themeCopy(id: ThemeId): ThemeCopy {
-  return id === 'pirate' ? PIRATE_COPY : ORIGINAL_COPY
+  return COPY[id]
+}
+
+/** Browser chrome behind the canvas. Older saves never read this. */
+export function themeMetaColor(id: ThemeId): string {
+  if (id === 'pirate') return '#1c3358'
+  if (id === 'christmas') return '#142033'
+  return '#1b2438'
 }
 
 export function cycleTheme(id: ThemeId): ThemeId {
@@ -142,9 +182,28 @@ export function ammoStyle(id: string | null): AmmoStyle {
 /** Shard colors for the pirate reskin. The salt keeps one smash from being a single flat color. */
 export function pirateShardColor(kind: string, salt: string): string {
   const palette = PIRATE_SHARDS[kind] ?? PIRATE_SHARDS.crate
+  return palette[saltHash(salt) % palette.length]
+}
+
+function saltHash(salt: string): number {
   let hash = 0
   for (let i = 0; i < salt.length; i++) hash = (hash * 33 + salt.charCodeAt(i)) >>> 0
-  return palette[hash % palette.length]
+  return hash
+}
+
+/** Shard colors for the Christmas reskin. The salt keeps one smash from being a single flat color. */
+export function christmasShardColor(kind: string, salt: string): string {
+  const palette = CHRISTMAS_SHARDS[kind] ?? CHRISTMAS_SHARDS.crate
+  return palette[saltHash(salt) % palette.length]
+}
+
+const CHRISTMAS_SHARDS: Record<string, readonly string[]> = {
+  jar: ['#c4232c', '#f0c14b', '#f7f1e4', '#1f6b3a'],
+  pot: ['#e23b3b', '#fffaf6', '#b4232a'],
+  vase: ['#d0232c', '#f0c14b', '#1f7a45', '#3a7bd5'],
+  bottle: ['#c4232c', '#1f6b3a', '#f7f3ee'],
+  stone: ['#e7eef6', '#c5d4e4', '#f7fbff'],
+  crate: ['#8a5a32', '#c4232c', '#f0c14b'],
 }
 
 const PIRATE_SHARDS: Record<string, readonly string[]> = {
@@ -184,4 +243,19 @@ function pirateResult(model: ResultNumbers): string {
   if (model.banked <= 0) return `Smashed ${model.smash}. No new doubloons in the chest.`
   if (model.banked < model.smash) return `Smashed ${model.smash}. ${model.banked} more doubloons in the chest.`
   return `Smashed ${model.smash}. Those doubloons stay on this device.`
+}
+
+function christmasResult(model: ResultNumbers): string {
+  if (model.win) {
+    if (model.banked <= 0) {
+      return `Smashed ${model.smash}. Lives left would add ${model.bonus}. No new stars in the tin.`
+    }
+    if (model.banked < model.round) {
+      return `Smashed ${model.smash}. Lives left add ${model.bonus}. ${model.banked} new stars in the tin.`
+    }
+    return `Smashed ${model.smash}. Lives left add ${model.bonus}. This night ${model.round}.`
+  }
+  if (model.banked <= 0) return `Smashed ${model.smash}. No new stars in the tin.`
+  if (model.banked < model.smash) return `Smashed ${model.smash}. ${model.banked} more stars in the tin.`
+  return `Smashed ${model.smash}. Those stars stay on this device.`
 }

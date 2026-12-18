@@ -12,8 +12,25 @@ import {
   woodTexture,
   type MeshKit,
 } from './pirate'
+import {
+  caneTexture,
+  christmasAmmo,
+  christmasCannon,
+  christmasFlightBall,
+  christmasPedestal,
+  christmasScenery,
+  christmasShelf,
+  christmasTarget,
+  eveTexture,
+  festiveWoodTexture,
+  frostTexture,
+  knitTexture,
+  snowTexture,
+  wrapTexture,
+  type ChristmasMaps,
+} from './christmas'
 import { TUNING } from './tuning'
-import { pirateShardColor, type AmmoStyle, type ThemeId } from './theme'
+import { christmasShardColor, pirateShardColor, type AmmoStyle, type ThemeId } from './theme'
 import type { LevelDef } from './types'
 import type { Actor } from './sim'
 
@@ -90,6 +107,11 @@ export class Stage {
   private fortMap: THREE.Texture | null = null
   private woodMap: THREE.Texture | null = null
   private barrelMap: THREE.Texture | null = null
+  private snowMap: THREE.Texture | null = null
+  private frostMap: THREE.Texture | null = null
+  private caneMap: THREE.Texture | null = null
+  private wrapMap: THREE.Texture | null = null
+  private knitMap: THREE.Texture | null = null
   private scenery: THREE.Group | null = null
   private sunDisc: THREE.Object3D | null = null
   private trail: THREE.Line | null = null
@@ -191,6 +213,7 @@ export class Stage {
     this.loadedKey = key
     while (this.loaded.children.length > 0) this.loaded.remove(this.loaded.children[0])
     if (this.themeId === 'pirate') this.loaded.add(pirateAmmo(style, this.kit()))
+    else if (this.themeId === 'christmas') this.loaded.add(christmasAmmo(style, this.kit()))
     else {
       this.loaded.add(this.originalAmmo())
       this.loadedMat?.color.set(color)
@@ -335,6 +358,11 @@ export class Stage {
     this.fortMap = null
     this.woodMap = null
     this.barrelMap = null
+    this.snowMap = null
+    this.frostMap = null
+    this.caneMap = null
+    this.wrapMap = null
+    this.knitMap = null
     this.loadedKey = ''
     this.loadedMat = null
     this.trailDirty = false
@@ -347,6 +375,21 @@ export class Stage {
   }
 
   private applyAtmosphere(): void {
+    if (this.themeId === 'christmas') {
+      this.renderer.setClearColor(0x142033, 1)
+      this.scene.background = new THREE.Color(0x142033)
+      this.renderer.toneMappingExposure = 1.05
+      this.hemi.color.set(0xc9d7ee)
+      this.hemi.groundColor.set(0xf0f4f8)
+      this.hemi.intensity = 1.02
+      this.sun.color.set(0xffd2a6)
+      this.sun.intensity = 1.22
+      this.sun.position.set(3.2, 10.5, 8.2)
+      this.rim.color.set(0x9eb6e0)
+      this.rim.intensity = 0.55
+      this.rim.position.set(-6.2, 5.4, 4.2)
+      return
+    }
     if (this.themeId === 'pirate') {
       this.renderer.setClearColor(0x1c3358, 1)
       this.scene.background = new THREE.Color(0x1c3358)
@@ -377,6 +420,10 @@ export class Stage {
   }
 
   private buildScenery(): void {
+    if (this.themeId === 'christmas') {
+      this.buildChristmasScenery()
+      return
+    }
     if (this.themeId === 'pirate') {
       const cove = this.pool.texture(coveTexture())
       this.deckMap = this.pool.texture(deckTexture())
@@ -425,10 +472,65 @@ export class Stage {
     this.backboard.scale.set(36, height + 1.6, 1)
     this.backboard.position.set(0, height / 2 - 0.2, -1.05)
     if (this.brick) this.brick.repeat.set(12, height / 2.4)
-    if (this.sunDisc) this.sunDisc.position.set(1.7, height * 0.46, -1)
+    if (this.sunDisc) {
+      const x = 1.7
+      const y = this.themeId === 'christmas' ? height * 0.86 : height * 0.46
+      this.sunDisc.position.set(x, y, -1)
+    }
+  }
+
+  private buildChristmasScenery(): void {
+    const eve = this.pool.texture(eveTexture())
+    this.snowMap = this.pool.texture(snowTexture())
+    this.frostMap = this.pool.texture(frostTexture())
+    this.caneMap = this.pool.texture(caneTexture())
+    this.wrapMap = this.pool.texture(wrapTexture())
+    this.knitMap = this.pool.texture(knitTexture())
+    this.woodMap = this.pool.texture(festiveWoodTexture())
+    this.backboard = new THREE.Mesh(
+      this.sharedGeo('eve-plane', () => new THREE.PlaneGeometry(1, 1)),
+      this.pool.mat('eve', () => new THREE.MeshBasicMaterial({ map: eve, depthWrite: true })),
+    )
+    this.backboard.receiveShadow = false
+    this.scene.add(this.backboard)
+    const moon = this.pool.mat('c-moon', () => new THREE.MeshBasicMaterial({ color: 0xfff6e4, depthWrite: false }))
+    const moonGlow = this.pool.mat(
+      'c-moon-glow',
+      () => new THREE.MeshBasicMaterial({ color: 0xffd7a0, transparent: true, opacity: 0.22, depthWrite: false }),
+    )
+    const wire = this.pool.mat('c-wire', () => new THREE.LineBasicMaterial({ color: 0x163528 }))
+    const flakes = this.pool.mat(
+      'c-flakes',
+      () =>
+        new THREE.PointsMaterial({
+          color: 0xfffaf4,
+          size: 0.065,
+          transparent: true,
+          opacity: 0.75,
+          depthWrite: false,
+          sizeAttenuation: true,
+        }),
+    )
+    const built = christmasScenery(this.kit(), this.field.height, { moon, moonGlow, wire, flakes })
+    this.scenery = built.group
+    this.sunDisc = built.moon
+    this.scene.add(this.scenery)
   }
 
   private buildCannon(): void {
+    if (this.themeId === 'christmas') {
+      const flashMat = this.pool.mat(
+        'flash',
+        () => new THREE.MeshBasicMaterial({ color: 0xffe1a8, transparent: true, opacity: 0.85 }),
+      )
+      const built = christmasCannon(this.kit(), flashMat)
+      this.rig = built.rig
+      this.pivot = built.pivot
+      this.loaded = built.loaded
+      this.flash = built.flash
+      this.scene.add(this.rig)
+      return
+    }
     if (this.themeId === 'pirate') {
       const flashMat = this.pool.mat(
         'flash',
@@ -506,8 +608,8 @@ export class Stage {
   }
 
   private buildGuides(): void {
-    const dotColor = this.themeId === 'pirate' ? 0xffe1a0 : 0xf6ead0
-    const trailColor = this.themeId === 'pirate' ? 0xffd78a : 0xf6e7c4
+    const dotColor = this.themeId === 'pirate' ? 0xffe1a0 : this.themeId === 'christmas' ? 0xffd56a : 0xf6ead0
+    const trailColor = this.themeId === 'pirate' ? 0xffd78a : this.themeId === 'christmas' ? 0xffe7a8 : 0xf6e7c4
     this.dots = new THREE.InstancedMesh(
       this.sharedGeo('dot', () => new THREE.SphereGeometry(0.055, 8, 6)),
       this.pool.mat('dots', () => new THREE.MeshBasicMaterial({ color: dotColor })),
@@ -613,8 +715,8 @@ export class Stage {
   private initBlasts(): void {
     const ringGeo = this.sharedGeo('blast-ring', () => new THREE.RingGeometry(0.38, 0.55, 28))
     const discGeo = this.sharedGeo('blast-disc', () => new THREE.CircleGeometry(0.34, 20))
-    const ringColor = this.themeId === 'pirate' ? 0xff9a3c : 0xffc56b
-    const discColor = this.themeId === 'pirate' ? 0xffe0b0 : 0xfff1d2
+    const ringColor = this.themeId === 'pirate' ? 0xff9a3c : this.themeId === 'christmas' ? 0xd0232c : 0xffc56b
+    const discColor = this.themeId === 'pirate' ? 0xffe0b0 : this.themeId === 'christmas' ? 0xffe7a8 : 0xfff1d2
     for (let i = 0; i < 2; i++) {
       const ringMat = this.pool.mat(
         `blast-ring-${i}`,
@@ -674,7 +776,53 @@ export class Stage {
 
   private createMesh(actor: Actor): THREE.Object3D {
     if (this.themeId === 'pirate') return this.createPirateMesh(actor)
+    if (this.themeId === 'christmas') return this.createChristmasMesh(actor)
     return this.createOriginalMesh(actor)
+  }
+
+  private createChristmasMesh(actor: Actor): THREE.Object3D {
+    const maps = this.christmasMaps()
+    if (!maps) return this.createOriginalMesh(actor)
+    const themed = christmasTarget(actor.kind, actor.span, this.kit(), maps, actor.id)
+    if (themed) return themed
+    if (actor.kind === 'ball') return christmasFlightBall(actor.shot, actor.span.hx, this.kit())
+    if (actor.kind === 'shard') {
+      const color = christmasShardColor(actor.debrisOf, actor.id)
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(actor.span.hx * 2, actor.span.hy * 2, actor.span.hz * 2),
+        this.standard(`c-shard-${color}`, color, 0.55, 0.12),
+      )
+      mesh.userData.disposeGeo = true
+      mesh.castShadow = true
+      return mesh
+    }
+    if (actor.kind === 'pedestal') return christmasPedestal(actor.span, this.kit())
+    if (actor.kind === 'shelf') return christmasShelf(actor.span, this.kit(), maps.wood)
+    const { hx, hy, hz } = actor.span
+    const geo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2)
+    const material =
+      actor.kind === 'ground' ? this.snowGround() : actor.kind === 'wall' ? this.frostWall() : this.standard('c-timber', '#6b422c', 0.84, 0.04)
+    const mesh = new THREE.Mesh(geo, material)
+    mesh.userData.disposeGeo = true
+    mesh.castShadow = actor.kind !== 'ground'
+    mesh.receiveShadow = true
+    if (actor.kind === 'ground') mesh.scale.set(5, 1, 1.6)
+    return mesh
+  }
+
+  private christmasMaps(): ChristmasMaps | null {
+    if (!this.caneMap || !this.wrapMap || !this.knitMap || !this.woodMap) return null
+    return { cane: this.caneMap, wrap: this.wrapMap, knit: this.knitMap, wood: this.woodMap }
+  }
+
+  private snowGround(): THREE.MeshStandardMaterial {
+    const map = this.snowMap ?? undefined
+    return this.pool.mat('c-snow-ground', () => new THREE.MeshStandardMaterial({ map, color: '#f7fbff', roughness: 0.94, metalness: 0.02 }))
+  }
+
+  private frostWall(): THREE.MeshStandardMaterial {
+    const map = this.frostMap ?? undefined
+    return this.pool.mat('c-frost-wall', () => new THREE.MeshStandardMaterial({ map, color: '#ffffff', roughness: 0.9, metalness: 0.04 }))
   }
 
   private createPirateMesh(actor: Actor): THREE.Object3D {
@@ -836,7 +984,8 @@ export class Stage {
   ): THREE.MeshStandardMaterial {
     const id = `${key}:${color}:${roughness}:${metalness}:${opts?.emissive ?? ''}:${opts?.emissiveIntensity ?? 0}:${opts?.map?.uuid ?? ''}`
     return this.pool.mat(id, () => {
-      const material = new THREE.MeshStandardMaterial({ color, roughness, metalness, map: opts?.map })
+      const material = new THREE.MeshStandardMaterial({ color, roughness, metalness })
+      if (opts?.map) material.map = opts.map
       if (opts?.emissive) {
         material.emissive.set(opts.emissive)
         material.emissiveIntensity = opts.emissiveIntensity ?? 1

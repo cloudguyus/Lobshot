@@ -580,17 +580,21 @@ button:focus-visible {
 
 .theme-picker {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .theme-choice {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 48px;
+  padding: 8px 4px;
   border-radius: 14px;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--ink);
+  font-size: 14px;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .theme-choice.is-on {
@@ -628,7 +632,12 @@ html[data-theme="pirate"] .mark.on {
 
 .hud .theme-hud {
   min-height: 44px;
-  min-width: 72px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 html[data-theme="pirate"] .life {
@@ -654,6 +663,76 @@ html[data-theme="pirate"] .sheet {
 html[data-theme="pirate"] .shop-item.is-armed {
   border-color: #8a5a12;
   box-shadow: inset 0 0 0 1px #e2b04a;
+}
+
+html[data-theme="christmas"] {
+  --ink: #2a140f;
+  --cream: #fff6ee;
+  --cream-2: #fffaf4;
+  --clay: #b4232a;
+  --brass: #e2b04a;
+  --line: #ead3bc;
+  --night: #121a30;
+}
+
+html[data-theme="christmas"] .hud {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme="christmas"] .coin-count::before,
+html[data-theme="christmas"] .price-coin::before,
+html[data-theme="christmas"] .mark.on {
+  width: 16px;
+  height: 16px;
+  border-radius: 0;
+  background: radial-gradient(circle at 35% 35%, #fff6c8, #f0c14b 48%, #a56b12 82%);
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  box-shadow: none;
+}
+
+html[data-theme="christmas"] .life {
+  background: radial-gradient(circle at 35% 30%, #ffd0d0, #d0232c 55%, #7a1018);
+}
+
+html[data-theme="christmas"] .life:nth-child(even) {
+  background: radial-gradient(circle at 35% 30%, #d9f5df, #1f7a42 58%, #0c3a22);
+}
+
+html[data-theme="christmas"] .round-coins,
+html[data-theme="christmas"] .chain-count,
+html[data-theme="christmas"] .floater {
+  color: #ffe7a8;
+}
+
+html[data-theme="christmas"] .floater { font-family: var(--serif); }
+
+html[data-theme="christmas"] .sheet {
+  background:
+    radial-gradient(90% 50% at 0% 0%, rgba(180, 35, 42, 0.14), transparent 46%),
+    radial-gradient(70% 40% at 100% 0%, rgba(31, 107, 58, 0.16), transparent 42%),
+    linear-gradient(#fff8f2, #f6eadc);
+  border: 1px solid #d7b56a;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 248, 240, 0.75);
+}
+
+html[data-theme="christmas"] .shop-item.is-armed {
+  border-color: #8a1d24;
+  box-shadow: inset 0 0 0 1px #e2b04a;
+}
+
+html[data-theme="christmas"] .shop-item.is-armed .shop-action { color: #8a1d24; }
+
+html[data-theme="christmas"] .fire {
+  background: radial-gradient(circle at 40% 32%, #ffe7a8, #e2b04a 46%, #b4232a 80%);
+  color: #2a140f;
+}
+
+html[data-theme="christmas"] .power-fill {
+  background: linear-gradient(#ffe7a8, #b4232a);
+}
+
+html[data-theme="christmas"] .shop-btn {
+  border-color: rgba(226, 176, 74, 0.7);
 }
 
 @media (prefers-reduced-motion: reduce) {

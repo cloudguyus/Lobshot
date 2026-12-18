@@ -3,16 +3,47 @@ import { anglesFromPoint } from '../src/game/ballistics'
 import { LEVELS } from '../src/game/levels'
 import { CHAIN_CAP, CHAIN_WINDOW, chainMultiplier, chainPayout, chainStep } from '../src/game/chain'
 import { POWER, POWERS, buyPower, consumePower, powerById, refundPower, type PowerId } from '../src/game/powers'
+import {
+  barrelTexture,
+  coveTexture,
+  pirateAmmo,
+  pirateCannon,
+  pirateFlightBall,
+  pirateTarget,
+  woodTexture,
+  type MeshKit,
+} from '../src/game/pirate'
+import {
+  caneTexture,
+  christmasAmmo,
+  christmasCannon,
+  christmasFlightBall,
+  christmasPedestal,
+  christmasScenery,
+  christmasShelf,
+  christmasTarget,
+  eveTexture,
+  festiveWoodTexture,
+  frostTexture,
+  knitTexture,
+  snowTexture,
+  wrapTexture,
+} from '../src/game/christmas'
 import { ResourcePool } from '../src/game/gfx'
 import { coinsToBank, depositCoins, freshSave, loadSave, progressUnlocked, writeSave } from '../src/game/storage'
 import {
   THEMES,
+  christmasShardColor,
   cycleTheme,
   pirateShardColor,
   themeCopy,
+  themeMetaColor,
   themeOrOriginal,
   withTheme,
+  type AmmoStyle,
+  type ThemeId,
 } from '../src/game/theme'
+import type { Kind } from '../src/game/types'
 import * as THREE from 'three'
 import { Simulation } from '../src/game/sim'
 import { RESTITUTION, SPECS, TUNING } from '../src/game/tuning'
@@ -141,11 +172,14 @@ function checkShop(): void {
 
 function checkThemes(): void {
   useMemoryStorage()
-  assert(THEMES.map((theme) => theme.id).join() === 'original,pirate', 'the registry starts with original, then pirate')
+  assert(THEMES.map((theme) => theme.id).join() === 'original,pirate,christmas', 'the registry is original, pirate, then christmas')
   assert(themeOrOriginal(undefined) === 'original' && themeOrOriginal('nope') === 'original', 'unknown themes fall back')
   assert(themeOrOriginal('pirate') === 'pirate', 'pirate is a real theme')
+  assert(themeOrOriginal('christmas') === 'christmas', 'christmas is a real theme')
   assert(freshSave().theme === 'original', 'a new save uses original')
-  assert(cycleTheme('original') === 'pirate' && cycleTheme('pirate') === 'original', 'the theme control cycles the registry')
+  assert(cycleTheme('original') === 'pirate' && cycleTheme('pirate') === 'christmas' && cycleTheme('christmas') === 'original', 'the theme control cycles all three')
+  assert(themeMetaColor('original') === '#1b2438' && themeMetaColor('pirate') === '#1c3358', 'original and pirate keep their chrome colors')
+  assert(themeMetaColor('christmas') === '#142033', 'christmas uses a winter evening chrome color')
 
   const base = freshSave()
   base.coins = 12
@@ -175,7 +209,18 @@ function checkThemes(): void {
   const pirate = loadSave()
   assert(pirate.theme === 'pirate', 'the chosen theme survives a reload')
   assert(pirate.coins === 120 && pirate.armed === 'heavy' && pirate.cleared.join() === '1,2,3', 'a theme switch keeps coins, power-ups, and clears')
-  localStorage.setItem('lobshot.save.v1', JSON.stringify({ ...pirate, theme: 'space' }))
+  writeSave(withTheme(pirate, 'christmas'))
+  const christmas = loadSave()
+  assert(christmas.theme === 'christmas', 'christmas survives a reload in lobshot.save.v1')
+  assert(
+    christmas.coins === 120 && christmas.armed === 'heavy' && christmas.cleared.join() === '1,2,3',
+    'a christmas switch keeps coins, power-ups, and clears',
+  )
+  assert(christmas.unlocked === 4 && christmas.best['2'] === 15 && christmas.smashBanked['2'] === 15, 'a christmas switch keeps the shelf records')
+  writeSave(withTheme(christmas, 'pirate'))
+  const back = loadSave()
+  assert(back.theme === 'pirate' && back.coins === 120 && back.armed === 'heavy', 'an existing pirate save still loads after christmas exists')
+  localStorage.setItem('lobshot.save.v1', JSON.stringify({ ...back, theme: 'space' }))
   const repaired = loadSave()
   assert(repaired.theme === 'original' && repaired.coins === 120 && repaired.armed === 'heavy', 'a bad theme value is dropped and the bank stays')
 
@@ -196,7 +241,24 @@ function checkThemes(): void {
     'original fail copy',
   )
   assert(cove.resultBody({ win: true, smash: 33, bonus: 15, round: 48, banked: 0 }).includes('doubloons'), 'pirate clear copy')
+  const eve = themeCopy('christmas')
+  assert(eve.floaterCoin(8) === '+8 ★' && eve.floaterChain(3) === 'x3 CAROL!', 'christmas popups name the stars')
+  assert(eve.deviceLine(4) === '4 stars on this device.' && eve.deviceLine(0) === 'The tin stays on this device.', 'christmas device line')
+  assert(eve.bankLine(12) === '12 stars in the tin' && eve.coinAria(12) === '12 stars', 'christmas counts stars')
+  assert(eve.resultBody({ win: true, smash: 33, bonus: 15, round: 48, banked: 0 }).includes('stars'), 'christmas clear copy')
+  assert(
+    eve.resultBody({ win: true, smash: 33, bonus: 15, round: 48, banked: 48 }) ===
+      'Smashed 33. Lives left add 15. This night 48.',
+    'christmas full clear copy',
+  )
+  assert(
+    eve.resultBody({ win: false, smash: 10, bonus: 0, round: 10, banked: 10 }) === 'Smashed 10. Those stars stay on this device.',
+    'christmas fail copy',
+  )
+  assert(eve.shopTitle === 'Pack a snowball' && eve.eyebrow === 'Winter evening', 'christmas shop and title copy')
   assert(pirateShardColor('jar', 'jar-1') === pirateShardColor('jar', 'jar-1'), 'shard colors are stable')
+  assert(christmasShardColor('jar', 'present') === christmasShardColor('jar', 'present'), 'christmas shard colors are stable')
+  assert(christmasShardColor('jar', 'present') !== christmasShardColor('bottle', 'stocking'), 'a present and a stocking do not share a shard color')
   const bone = pirateShardColor('vase', 'skull')
   const glass = pirateShardColor('bottle', 'rum')
   assert(bone !== glass, 'a skull and a bottle do not share a shard color')
@@ -218,6 +280,180 @@ function checkThemes(): void {
   pool.disposeAll()
   assert(pool.counts().geos === 0 && pool.counts().mats === 0 && pool.counts().textures === 0, 'leaving a theme disposes its resources')
   assert(material.uuid.length > 0, 'the disposed material is the one the pool owned')
+  checkThemeDisposal()
+}
+
+function installFakeDocument(): void {
+  if (typeof document !== 'undefined') return
+  const canvas = {
+    width: 128,
+    height: 128,
+    getContext() {
+      const gradient = { addColorStop() {} }
+      return new Proxy(
+        {},
+        {
+          get(_target, prop) {
+            if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => gradient
+            if (prop === 'canvas') return canvas
+            return () => {}
+          },
+          set() {
+            return true
+          },
+        },
+      )
+    },
+  }
+  Object.defineProperty(globalThis, 'document', {
+    value: { createElement: () => canvas },
+    configurable: true,
+  })
+}
+
+function checkThemeDisposal(): void {
+  installFakeDocument()
+  const ids: ThemeId[] = ['original', 'pirate', 'christmas']
+  for (const from of ids) {
+    for (const to of ids) {
+      if (from === to) continue
+      const pool = new ResourcePool()
+      leaveTheme(from, to, pool)
+      assert(pool.counts().geos === 0 && pool.counts().mats === 0 && pool.counts().textures === 0, `leaving ${from} for ${to} clears the pool`)
+      leaveTheme(to, from, pool)
+      assert(pool.counts().geos === 0 && pool.counts().mats === 0 && pool.counts().textures === 0, `leaving ${to} for ${from} clears the pool again`)
+    }
+  }
+}
+
+function leaveTheme(from: ThemeId, to: ThemeId, pool: ResourcePool): void {
+  const counters = { geos: 0, mats: 0, textures: 0 }
+  const kit = kitFor(pool, counters)
+  const track = (texture: THREE.Texture) => {
+    texture.addEventListener('dispose', () => {
+      counters.textures += 1
+    })
+    return pool.texture(texture)
+  }
+  if (from === 'christmas') buildChristmasLook(kit, track)
+  else if (from === 'pirate') buildPirateLook(kit, track)
+  else buildOriginalLook(pool, counters, track)
+  const dotGeo = pool.geo(`${from}-dot`, () => listenGeo(new THREE.SphereGeometry(0.055, 8, 6), counters))
+  const dotMat = pool.mat(`${from}-dots`, () => listenMat(new THREE.MeshBasicMaterial({ color: 0xffd56a }), counters))
+  const dots = new THREE.InstancedMesh(dotGeo, dotMat, 8)
+  let matrixDisposed = false
+  dots.instanceMatrix.addEventListener('dispose', () => {
+    matrixDisposed = true
+  })
+  const trail = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0)])
+  let trailDisposed = false
+  trail.addEventListener('dispose', () => {
+    trailDisposed = true
+  })
+  const snap = pool.counts()
+  assert(snap.geos > 0 && snap.mats > 0 && snap.textures > 0, `${from} allocates geometry, materials, and textures before ${to}`)
+  dots.dispose()
+  trail.dispose()
+  pool.disposeAll()
+  assert(matrixDisposed, `leaving ${from} for ${to} disposes the aim-dot instance buffer`)
+  assert(trailDisposed, `leaving ${from} for ${to} disposes the live trail geometry`)
+  assert(counters.geos === snap.geos, `leaving ${from} for ${to} disposes every geometry`)
+  assert(counters.mats === snap.mats, `leaving ${from} for ${to} disposes every material`)
+  assert(counters.textures === snap.textures, `leaving ${from} for ${to} disposes every texture, including canvas textures`)
+}
+
+function buildChristmasLook(kit: MeshKit, track: (texture: THREE.Texture) => THREE.Texture): void {
+  const cane = track(caneTexture())
+  const wrap = track(wrapTexture())
+  const knit = track(knitTexture())
+  const wood = track(festiveWoodTexture())
+  track(eveTexture())
+  track(snowTexture())
+  track(frostTexture())
+  const flash = kit.std('flash', '#ffe1a8', 0.4, 0)
+  christmasCannon(kit, flash)
+  const maps = { cane, wrap, knit, wood }
+  for (const kind of ['jar', 'pot', 'vase', 'bottle', 'stone', 'crate'] as const) {
+    const span = { hx: SPECS[kind].halfW, hy: SPECS[kind].halfH, hz: SPECS[kind].halfD }
+    const mesh = christmasTarget(kind, span, kit, maps, kind)
+    assert(mesh, `${kind} is a christmas target`)
+  }
+  assert(christmasTarget('pedestal' as Kind, { hx: 0.2, hy: 0.4, hz: 0.2 }, kit, maps, 'post') === null, 'a pedestal is not a breakable christmas target')
+  for (const style of ['plain', 'bouncy', 'multi', 'blast', 'heavy'] as const) christmasAmmo(style, kit)
+  christmasFlightBall(null, 0.17, kit)
+  christmasFlightBall('bouncy', 0.17, kit)
+  christmasFlightBall('blast', 0.17, kit)
+  christmasFlightBall('heavy', 0.25, kit)
+  christmasPedestal({ hx: 0.3, hy: 0.6, hz: 0.3 }, kit)
+  christmasShelf({ hx: 0.8, hy: 0.09, hz: 0.4 }, kit, wood)
+  const moon = kit.std('moon', '#fff6e4', 1, 0)
+  const moonGlow = kit.std('moon-glow', '#ffe1b0', 1, 0)
+  const wire = kit.std('wire', '#163528', 1, 0)
+  const flakes = kit.std('flakes', '#fffaf4', 1, 0)
+  christmasScenery(kit, 12.2, { moon, moonGlow, wire, flakes })
+}
+
+function buildPirateLook(kit: MeshKit, track: (texture: THREE.Texture) => THREE.Texture): void {
+  const wood = track(woodTexture())
+  const barrel = track(barrelTexture())
+  track(coveTexture())
+  const flash = kit.std('flash', '#ffc56b', 0.4, 0)
+  pirateCannon(kit, flash)
+  for (const kind of ['jar', 'pot', 'vase', 'bottle', 'stone', 'crate'] as const) {
+    const span = { hx: SPECS[kind].halfW, hy: SPECS[kind].halfH, hz: SPECS[kind].halfD }
+    assert(pirateTarget(kind, span, kit, { wood, barrel }), `${kind} keeps its pirate mesh`)
+  }
+  for (const style of ['plain', 'bouncy', 'multi', 'blast', 'heavy'] as const satisfies readonly AmmoStyle[]) pirateAmmo(style, kit)
+  pirateFlightBall(null, 0.17, kit)
+  pirateFlightBall('blast', 0.17, kit)
+}
+
+function buildOriginalLook(
+  pool: ResourcePool,
+  counters: { geos: number; mats: number; textures: number },
+  track: (texture: THREE.Texture) => THREE.Texture,
+): void {
+  pool.geo('o-box', () => listenGeo(new THREE.BoxGeometry(1, 1, 1), counters))
+  pool.geo('o-ball', () => listenGeo(new THREE.SphereGeometry(0.17, 12, 8), counters))
+  pool.mat('o-clay', () => listenMat(new THREE.MeshStandardMaterial({ color: '#e07a45' }), counters))
+  const canvas = document.createElement('canvas')
+  canvas.width = 32
+  canvas.height = 32
+  track(new THREE.CanvasTexture(canvas))
+}
+
+function kitFor(pool: ResourcePool, counters: { geos: number; mats: number; textures: number }): MeshKit {
+  return {
+    geo(key, build) {
+      return pool.geo(key, () => listenGeo(build(), counters))
+    },
+    std(key, color, roughness, metalness, opts) {
+      const id = `${key}|${color}|${roughness}|${metalness}|${opts?.emissive ?? ''}|${opts?.emissiveIntensity ?? 0}|${opts?.map?.uuid ?? ''}`
+      return pool.mat(id, () => {
+        const material = new THREE.MeshStandardMaterial({ color, roughness, metalness })
+        if (opts?.map) material.map = opts.map
+        if (opts?.emissive) {
+          material.emissive.set(opts.emissive)
+          material.emissiveIntensity = opts.emissiveIntensity ?? 1
+        }
+        return listenMat(material, counters)
+      })
+    },
+  }
+}
+
+function listenGeo(geometry: THREE.BufferGeometry, counters: { geos: number }): THREE.BufferGeometry {
+  geometry.addEventListener('dispose', () => {
+    counters.geos += 1
+  })
+  return geometry
+}
+
+function listenMat<T extends THREE.Material>(material: T, counters: { mats: number }): T {
+  material.addEventListener('dispose', () => {
+    counters.mats += 1
+  })
+  return material
 }
 
 function openRange(): LevelDef {
