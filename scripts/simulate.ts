@@ -3,7 +3,17 @@ import { anglesFromPoint } from '../src/game/ballistics'
 import { LEVELS } from '../src/game/levels'
 import { CHAIN_CAP, CHAIN_WINDOW, chainMultiplier, chainPayout, chainStep } from '../src/game/chain'
 import { POWER, POWERS, buyPower, consumePower, powerById, refundPower, type PowerId } from '../src/game/powers'
+import { ResourcePool } from '../src/game/gfx'
 import { coinsToBank, depositCoins, freshSave, loadSave, progressUnlocked, writeSave } from '../src/game/storage'
+import {
+  THEMES,
+  cycleTheme,
+  pirateShardColor,
+  themeCopy,
+  themeOrOriginal,
+  withTheme,
+} from '../src/game/theme'
+import * as THREE from 'three'
 import { Simulation } from '../src/game/sim'
 import { RESTITUTION, SPECS, TUNING } from '../src/game/tuning'
 import type { LevelDef, Shot } from '../src/game/types'
@@ -77,6 +87,7 @@ function checkShop(): void {
   const legacy = loadSave()
   assert(legacy.coins === 48, 'an older save keeps its coin bank')
   assert(legacy.armed === null, 'an older save has no loaded shot')
+  assert(legacy.theme === 'original', 'an older save with no theme field stays on original')
   assert(legacy.unlocked === 3 && legacy.cleared.join() === '1,2' && legacy.muted === true, 'an older save keeps progress')
   assert(legacy.best['1'] === 48, 'an older save keeps the best round')
   assert(Object.keys(legacy.smashBanked).length === 0, 'an older save has no per-level smash record')
@@ -126,6 +137,87 @@ function checkShop(): void {
   localStorage.setItem('lobshot.save.v1', JSON.stringify({ ...reloaded, armed: 'nope', coins: 9 }))
   const repaired = loadSave()
   assert(repaired.armed === null && repaired.coins === 9, 'an unknown load is dropped and the bank stays')
+}
+
+function checkThemes(): void {
+  useMemoryStorage()
+  assert(THEMES.map((theme) => theme.id).join() === 'original,pirate', 'the registry starts with original, then pirate')
+  assert(themeOrOriginal(undefined) === 'original' && themeOrOriginal('nope') === 'original', 'unknown themes fall back')
+  assert(themeOrOriginal('pirate') === 'pirate', 'pirate is a real theme')
+  assert(freshSave().theme === 'original', 'a new save uses original')
+  assert(cycleTheme('original') === 'pirate' && cycleTheme('pirate') === 'original', 'the theme control cycles the registry')
+
+  const base = freshSave()
+  base.coins = 12
+  const switched = withTheme(base, 'pirate')
+  assert(switched.theme === 'pirate' && switched.coins === 12 && base.theme === 'original', 'switching copies the save')
+
+  localStorage.setItem(
+    'lobshot.save.v1',
+    JSON.stringify({
+      v: 1,
+      unlocked: 4,
+      coins: 120,
+      best: { '2': 15 },
+      cleared: [1, 2, 3],
+      muted: false,
+      armed: 'heavy',
+      smashBanked: { '2': 15 },
+    }),
+  )
+  const legacy = loadSave()
+  assert(legacy.theme === 'original', 'a pre-theme save defaults to original')
+  assert(legacy.coins === 120 && legacy.armed === 'heavy', 'a pre-theme save keeps the bank and the loaded shot')
+  assert(legacy.cleared.join() === '1,2,3' && legacy.unlocked === 4, 'a pre-theme save keeps progress')
+  assert(legacy.best['2'] === 15 && legacy.smashBanked['2'] === 15, 'a pre-theme save keeps the shelf records')
+
+  writeSave(withTheme(legacy, 'pirate'))
+  const pirate = loadSave()
+  assert(pirate.theme === 'pirate', 'the chosen theme survives a reload')
+  assert(pirate.coins === 120 && pirate.armed === 'heavy' && pirate.cleared.join() === '1,2,3', 'a theme switch keeps coins, power-ups, and clears')
+  localStorage.setItem('lobshot.save.v1', JSON.stringify({ ...pirate, theme: 'space' }))
+  const repaired = loadSave()
+  assert(repaired.theme === 'original' && repaired.coins === 120 && repaired.armed === 'heavy', 'a bad theme value is dropped and the bank stays')
+
+  const original = themeCopy('original')
+  const cove = themeCopy('pirate')
+  assert(original.floaterCoin(8) === '+8' && original.floaterChain(3) === 'x3 CHAIN!', 'original popups stay the kiln copy')
+  assert(original.deviceLine(4) === '4 coins on this device.' && original.deviceLine(0) === 'Progress stays on this device.', 'original device line')
+  assert(cove.floaterCoin(8) === '+8 dbl' && cove.floaterChain(3) === 'x3 BROADSIDE!', 'pirate popups name the haul')
+  assert(cove.deviceLine(4) === '4 doubloons on this device.', 'pirate counts doubloons')
+  assert(
+    original.resultBody({ win: true, smash: 33, bonus: 15, round: 48, banked: 48 }) ===
+      'Smashed 33. Lives left add 15. This round 48.',
+    'original clear copy',
+  )
+  assert(
+    original.resultBody({ win: false, smash: 10, bonus: 0, round: 10, banked: 10 }) ===
+      'Smashed 10. Those coins stay on this device.',
+    'original fail copy',
+  )
+  assert(cove.resultBody({ win: true, smash: 33, bonus: 15, round: 48, banked: 0 }).includes('doubloons'), 'pirate clear copy')
+  assert(pirateShardColor('jar', 'jar-1') === pirateShardColor('jar', 'jar-1'), 'shard colors are stable')
+  const bone = pirateShardColor('vase', 'skull')
+  const glass = pirateShardColor('bottle', 'rum')
+  assert(bone !== glass, 'a skull and a bottle do not share a shard color')
+
+  const pool = new ResourcePool()
+  let builds = 0
+  const first = pool.geo('box', () => {
+    builds += 1
+    return new THREE.BoxGeometry(1, 1, 1)
+  })
+  const second = pool.geo('box', () => {
+    builds += 1
+    return new THREE.BoxGeometry(1, 1, 1)
+  })
+  const material = pool.mat('clay', () => new THREE.MeshStandardMaterial({ color: '#e07a45' }))
+  pool.texture(new THREE.Texture())
+  assert(first === second && builds === 1, 'a theme reuses one geometry')
+  assert(pool.counts().geos === 1 && pool.counts().mats === 1 && pool.counts().textures === 1, 'the pool tracks every resource')
+  pool.disposeAll()
+  assert(pool.counts().geos === 0 && pool.counts().mats === 0 && pool.counts().textures === 0, 'leaving a theme disposes its resources')
+  assert(material.uuid.length > 0, 'the disposed material is the one the pool owned')
 }
 
 function openRange(): LevelDef {
@@ -396,6 +488,7 @@ function main(): void {
   checkBallistics()
   checkCoins()
   checkShop()
+  checkThemes()
   checkPowers()
   variety()
   const argv = process.argv.slice(2)

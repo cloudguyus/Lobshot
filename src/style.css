@@ -82,12 +82,26 @@ button:focus-visible {
   opacity: 0.78;
 }
 
+.hud-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
 .hud h2 {
   margin: 2px 0 0;
   font-family: var(--serif);
   font-size: 28px;
   font-weight: 600;
   letter-spacing: -0.03em;
+}
+
+.theme-hud {
+  margin-top: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 14px;
 }
 
 .hud-side {
@@ -554,6 +568,93 @@ button:focus-visible {
 }
 
 .mark.on { box-shadow: inset 0 0 0 1px rgba(80, 40, 0, 0.25); }
+
+.theme-block { margin-top: 14px; }
+
+.theme-kicker {
+  margin: 0 0 6px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+
+.theme-picker {
+  display: flex;
+  gap: 8px;
+}
+
+.theme-choice {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.theme-choice.is-on {
+  background: var(--brass);
+  border-color: transparent;
+}
+
+.theme-choice:active { transform: translateY(1px); }
+
+html[data-theme="pirate"] {
+  --ink: #2a160e;
+  --cream: #f6e6c8;
+  --cream-2: #fff6e4;
+  --clay: #9c3b2a;
+  --brass: #e2b04a;
+  --line: #e4d0a4;
+  --night: #1a2438;
+}
+
+html[data-theme="pirate"] .hud {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.78), 0 0 12px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme="pirate"] .coin-count::before,
+html[data-theme="pirate"] .price-coin::before,
+html[data-theme="pirate"] .mark.on {
+  width: 18px;
+  height: 10px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, transparent 0 28%, rgba(120, 70, 10, 0.45) 29% 34%, transparent 35%),
+    radial-gradient(circle at 32% 32%, #fff6c8, #f0c14b 46%, #a56b12 82%);
+  box-shadow: inset 0 -1px 0 rgba(90, 48, 0, 0.45), inset 0 0 0 1px rgba(255, 236, 180, 0.65);
+}
+
+.hud .theme-hud {
+  min-height: 44px;
+  min-width: 72px;
+}
+
+html[data-theme="pirate"] .life {
+  background: radial-gradient(circle at 35% 35%, #9aa3ae, #2c3138 62%, #12161c);
+}
+
+html[data-theme="pirate"] .round-coins,
+html[data-theme="pirate"] .chain-count,
+html[data-theme="pirate"] .floater {
+  color: #ffe08a;
+}
+
+html[data-theme="pirate"] .floater { font-family: var(--serif); }
+
+html[data-theme="pirate"] .sheet {
+  background:
+    radial-gradient(120% 70% at 0% 0%, rgba(226, 176, 74, 0.22), transparent 46%),
+    linear-gradient(#f8ecd4, #f3e2c0);
+  border: 1px solid #c6a15a;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 248, 230, 0.7);
+}
+
+html[data-theme="pirate"] .shop-item.is-armed {
+  border-color: #8a5a12;
+  box-shadow: inset 0 0 0 1px #e2b04a;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .floater { animation: none; }

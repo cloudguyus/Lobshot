@@ -8,6 +8,7 @@ export interface LevelButtonModel {
 }
 
 import type { PowerId } from './powers'
+import { cycleTheme, isThemeId, themeById, themeCopy, THEMES, type ThemeId } from './theme'
 
 export interface ShopItemModel {
   id: PowerId
@@ -56,6 +57,7 @@ interface Handlers {
   closeShop: () => void
   buy: (id: PowerId) => void
   refund: () => void
+  theme: (id: ThemeId) => void
 }
 
 export class Ui {
@@ -103,6 +105,12 @@ export class Ui {
   private hudLivesShown = -1
   private hudMaxLives = 0
   private lifeDots: HTMLSpanElement[] = []
+  private theme: ThemeId = 'original'
+  private readonly titleEyebrow: HTMLElement
+  private readonly titleTag: HTMLElement
+  private readonly shopTitle: HTMLElement
+  private readonly shopNote: HTMLElement
+  private readonly hudTheme: HTMLButtonElement
 
   constructor(
     parent: HTMLElement,
@@ -110,9 +118,10 @@ export class Ui {
   ) {
     parent.innerHTML = `
       <header class="hud" id="hud" hidden>
-        <div>
+        <div class="hud-title">
           <p class="kicker" id="hud-kicker"></p>
           <h2 id="hud-name"></h2>
+          <button type="button" class="text-btn theme-hud" id="hud-theme">Original</button>
         </div>
         <div class="hud-side">
           <div class="coin-stack">
@@ -139,14 +148,15 @@ export class Ui {
       <div class="scrim" id="scrim">
         <div class="sheet" role="dialog" aria-modal="true">
           <section id="panel-title">
-            <p class="eyebrow">Kiln yard</p>
+            <p class="eyebrow" id="title-eyebrow">Kiln yard</p>
             <h1 class="wordmark">Lob<span>shot</span></h1>
-            <p class="tag">A pocket cannon for the shelves.</p>
+            <p class="tag" id="title-tag">A pocket cannon for the shelves.</p>
             <div class="stack">
               <button type="button" class="primary" id="continue">Play</button>
               <button type="button" class="secondary" id="open-levels">Levels</button>
               <button type="button" class="secondary" id="title-shop">Shop</button>
             </div>
+            ${themeBlock()}
             <p class="fine" id="title-coins"></p>
             <button type="button" class="text-link" data-mute>Mute</button>
           </section>
@@ -158,6 +168,7 @@ export class Ui {
                 <button type="button" class="text-link" id="back">Back</button>
               </div>
             </div>
+            ${themeBlock()}
             <div class="level-list" id="level-list"></div>
             <button type="button" class="text-link danger" id="reset">Reset this device</button>
           </section>
@@ -179,7 +190,8 @@ export class Ui {
           </div>
           <p class="shop-balance" id="shop-balance"></p>
           <p class="fine" id="shop-pending" hidden></p>
-          <p class="fine">Each load is one shot. It leaves the barrel on the next fire.</p>
+          <p class="fine" id="shop-note">Each load is one shot. It leaves the barrel on the next fire.</p>
+          ${themeBlock()}
           <div class="shop-list" id="shop-list"></div>
           <button type="button" class="secondary" id="shop-refund" hidden>Unload and refund</button>
         </div>
@@ -220,6 +232,11 @@ export class Ui {
     this.resultNote = must(parent, '#result-note')
     this.resultActions = must(parent, '#result-actions')
     this.resetButton = must(parent, '#reset')
+    this.titleEyebrow = must(parent, '#title-eyebrow')
+    this.titleTag = must(parent, '#title-tag')
+    this.shopTitle = must(parent, '#shop-title')
+    this.shopNote = must(parent, '#shop-note')
+    this.hudTheme = must(parent, '#hud-theme')
 
     this.bind(this.continueButton, handlers.continue)
     this.bind(must(parent, '#open-levels'), handlers.levels)
@@ -238,6 +255,32 @@ export class Ui {
     for (const button of parent.querySelectorAll<HTMLButtonElement>('[data-mute]')) {
       this.bind(button, handlers.mute)
     }
+    for (const button of parent.querySelectorAll<HTMLButtonElement>('[data-theme-pick]')) {
+      this.bind(button, () => {
+        const id = button.dataset.themePick
+        if (isThemeId(id)) handlers.theme(id)
+      })
+    }
+    this.bind(this.hudTheme, () => handlers.theme(cycleTheme(this.theme)))
+  }
+
+  setTheme(id: ThemeId): void {
+    this.theme = id
+    document.documentElement.dataset.theme = id
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', id === 'pirate' ? '#1c3358' : '#1b2438')
+    const copy = themeCopy(id)
+    this.titleEyebrow.textContent = copy.eyebrow
+    this.titleTag.textContent = copy.tag
+    this.shopTitle.textContent = copy.shopTitle
+    this.shopNote.textContent = copy.shopNote
+    const name = themeById(id).name
+    this.hudTheme.textContent = name
+    this.hudTheme.setAttribute('aria-label', copy.hudTheme(name))
+    this.paintPickers()
+    if (this.hudCoinValue >= 0) this.hudCoins.setAttribute('aria-label', copy.coinAria(this.hudCoinValue))
+    if (this.hudRoundValue > 0) this.hudRound.textContent = copy.roundLine(this.hudRoundValue)
+    if (this.hudChainValue >= 2) this.hudChain.textContent = copy.chainHud(this.hudChainValue)
   }
 
   setMuted(muted: boolean): void {
@@ -305,7 +348,7 @@ export class Ui {
   }
 
   setTitleCoins(coins: number): void {
-    this.titleCoins.textContent = coins > 0 ? `${coins} coins on this device.` : 'Progress stays on this device.'
+    this.titleCoins.textContent = themeCopy(this.theme).deviceLine(coins)
   }
 
   setHud(coins: number, round: number, lives: number, maxLives: number): void {
@@ -313,10 +356,10 @@ export class Ui {
       this.hudCoinValue = coins
       this.hudRoundValue = round
       this.hudCoins.textContent = String(coins)
-      this.hudCoins.setAttribute('aria-label', `${coins} coins`)
+      this.hudCoins.setAttribute('aria-label', themeCopy(this.theme).coinAria(coins))
       if (round > 0) {
         this.hudRound.hidden = false
-        this.hudRound.textContent = `+${round} this shelf`
+        this.hudRound.textContent = themeCopy(this.theme).roundLine(round)
       } else {
         this.hudRound.hidden = true
         this.hudRound.textContent = ''
@@ -347,7 +390,7 @@ export class Ui {
     this.hudChainValue = multiplier
     if (multiplier >= 2) {
       this.hudChain.hidden = false
-      this.hudChain.textContent = `x${multiplier} chain`
+      this.hudChain.textContent = themeCopy(this.theme).chainHud(multiplier)
     } else {
       this.hudChain.hidden = true
       this.hudChain.textContent = ''
@@ -362,7 +405,7 @@ export class Ui {
     this.hud.hidden = false
     this.resultKicker.textContent = model.kicker
     this.resultTitle.textContent = model.title
-    this.resultBody.textContent = resultCopy(model)
+    this.resultBody.textContent = resultCopy(this.theme, model)
     this.resultNote.textContent = model.note
     this.resultMarks.hidden = !model.win
     this.resultMarks.replaceChildren()
@@ -372,7 +415,7 @@ export class Ui {
         mark.className = i < model.marks ? 'mark on' : 'mark'
         this.resultMarks.append(mark)
       }
-      this.resultMarks.setAttribute('aria-label', `${model.marks} of 3 kiln marks`)
+      this.resultMarks.setAttribute('aria-label', themeCopy(this.theme).marksLabel(model.marks))
     }
     this.resultActions.replaceChildren()
     for (const action of model.actions) {
@@ -407,10 +450,10 @@ export class Ui {
 
   showShop(model: ShopModel): void {
     this.shopScrim.hidden = false
-    this.shopBalance.textContent = `${model.coins} in the bank`
+    const copy = themeCopy(this.theme)
+    this.shopBalance.textContent = copy.bankLine(model.coins)
     this.shopPending.hidden = model.pending <= 0
-    this.shopPending.textContent =
-      model.pending > 0 ? `${model.pending} from this shelf land in the bank when the level ends.` : ''
+    this.shopPending.textContent = model.pending > 0 ? copy.pendingLine(model.pending) : ''
     this.shopRefund.hidden = !model.armed
     this.shopList.replaceChildren()
     for (const item of model.items) {
@@ -500,6 +543,16 @@ export class Ui {
     document.body.style.touchAction = touch
   }
 
+  private paintPickers(): void {
+    const root = this.hud.parentElement
+    if (!root) return
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-theme-pick]')) {
+      const on = button.dataset.themePick === this.theme
+      button.setAttribute('aria-pressed', String(on))
+      button.classList.toggle('is-on', on)
+    }
+  }
+
   private armReset(): void {
     if (!this.resetArmed) {
       this.resetArmed = true
@@ -531,19 +584,15 @@ function must<T extends Element>(parent: ParentNode, selector: string): T {
   return node
 }
 
-function resultCopy(model: ResultModel): string {
-  if (model.win) {
-    if (model.banked <= 0) {
-      return `Smashed ${model.smash}. Lives left would add ${model.bonus}. Nothing new goes in the bank.`
-    }
-    if (model.banked < model.round) {
-      return `Smashed ${model.smash}. Lives left add ${model.bonus}. ${model.banked} new in the bank.`
-    }
-    return `Smashed ${model.smash}. Lives left add ${model.bonus}. This round ${model.round}.`
-  }
-  if (model.banked <= 0) return `Smashed ${model.smash}. Nothing new goes in the bank.`
-  if (model.banked < model.smash) return `Smashed ${model.smash}. ${model.banked} more go in the bank.`
-  return `Smashed ${model.smash}. Those coins stay on this device.`
+function resultCopy(theme: ThemeId, model: ResultModel): string {
+  return themeCopy(theme).resultBody(model)
+}
+
+function themeBlock(): string {
+  const buttons = THEMES.map(
+    (theme) => `<button type="button" class="theme-choice" data-theme-pick="${theme.id}">${theme.name}</button>`,
+  ).join('')
+  return `<div class="theme-block"><p class="fine theme-kicker">Theme</p><div class="theme-picker" role="group" aria-label="Theme">${buttons}</div></div>`
 }
 
 function clampUnit(value: number): number {

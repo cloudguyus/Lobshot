@@ -1,5 +1,6 @@
 import { LEVELS } from './levels'
 import { isPowerId, type PowerId } from './powers'
+import { themeOrOriginal, type ThemeId } from './theme'
 
 const KEY = 'lobshot.save.v1'
 
@@ -14,6 +15,8 @@ export interface Save {
   armed: PowerId | null
   /** Highest smash total already paid for each level. Retries only add the difference. */
   smashBanked: Record<string, number>
+  /** Missing on saves from before themes. Those stay on the kiln yard. */
+  theme: ThemeId
 }
 
 /** First clear banks the round. A replay keeps the device total where it is. */
@@ -33,7 +36,7 @@ export function depositCoins(alreadyCleared: boolean, smash: number, bonus: numb
 }
 
 export function freshSave(): Save {
-  return { v: 1, unlocked: 1, coins: 0, best: {}, cleared: [], muted: false, armed: null, smashBanked: {} }
+  return { v: 1, unlocked: 1, coins: 0, best: {}, cleared: [], muted: false, armed: null, smashBanked: {}, theme: 'original' }
 }
 
 /**
@@ -71,6 +74,7 @@ export function loadSave(): Save {
       muted: record.muted === true,
       armed: isPowerId(record.armed) ? record.armed : null,
       smashBanked,
+      theme: themeOrOriginal(record.theme),
     }
   } catch {
     return freshSave()

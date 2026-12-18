@@ -5,6 +5,7 @@ import { LEVELS, levelById } from './levels'
 import { Simulation } from './sim'
 import { Stage } from './stage'
 import { BALL_TINT, POWER, POWERS, buyPower, consumePower, loadedLabel, powerById, refundPower, type PowerId } from './powers'
+import { ammoStyle, themeCopy, type ThemeId } from './theme'
 import { chainMultiplier } from './chain'
 import { depositCoins, freshSave, loadSave, writeSave, type Save } from './storage'
 import { TUNING } from './tuning'
@@ -36,6 +37,14 @@ export class Game {
   private readonly resizeObserver: ResizeObserver
   private breaksThisShot = 0
   private shopOpen = false
+  private resultView: {
+    win: boolean
+    smash: number
+    bonus: number
+    round: number
+    banked: number
+    marks: number
+  } | null = null
   private previewKey = ''
   private previewCache: { x: number; y: number }[] = []
   private readonly onKey: (event: KeyboardEvent) => void
@@ -47,7 +56,7 @@ export class Game {
     this.reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     this.save = loadSave()
     this.audio.muted = this.save.muted
-    this.stage = new Stage(canvas)
+    this.stage = new Stage(canvas, this.save.theme)
     this.input = new AimInput(
       canvas,
       () => this.stage.camera,
@@ -73,7 +82,9 @@ export class Game {
       closeShop: () => this.closeShop(),
       buy: (id) => this.buy(id),
       refund: () => this.refund(),
+      theme: (id) => this.chooseTheme(id),
     })
+    this.ui.setTheme(this.save.theme)
     this.ui.setMuted(this.save.muted)
     this.onKey = (event) => {
       if (event.key !== 'Escape') return
@@ -217,6 +228,7 @@ export class Game {
     if (id > this.save.unlocked) return
     this.shopOpen = false
     this.ui.hideShop()
+    this.resultView = null
     this.level = levelById(id)
     this.sim = new Simulation(this.level)
     this.sim.settle()
@@ -308,28 +320,15 @@ export class Game {
     this.mode = 'won'
     this.input.setEnabled(false)
     this.audio.win()
-    const hasNext = this.level.id < LEVELS.length
-    this.ui.showResult({
+    this.resultView = {
       win: true,
-      kicker: 'Level clear',
-      title: this.level.win,
       smash,
       bonus,
       round: earned,
       banked,
       marks: kilnMarks(this.sim.lives),
-      note: this.replay
-        ? 'Already cleared. The coin bank stays the same.'
-        : earned >= previousBest
-          ? 'Best round on this device.'
-          : `Best ${this.save.best[key]}.`,
-      actions: [
-        ...(hasNext ? [{ label: 'Next level', primary: true, run: () => this.startLevel(this.level.id + 1) }] : []),
-        { label: 'Replay', primary: !hasNext, run: () => this.startLevel(this.level.id) },
-        { label: 'Shop', run: () => this.openShop() },
-        { label: 'Levels', run: () => this.openLevels() },
-      ],
-    })
+    }
+    this.presentResult()
     this.ui.setHud(this.save.coins, 0, this.sim.lives, TUNING.lives)
   }
 
@@ -340,25 +339,49 @@ export class Game {
     this.mode = 'lost'
     this.input.setEnabled(false)
     this.audio.fail()
-    this.ui.showResult({
-      win: false,
-      kicker: 'Out of shot',
-      title: 'The clay holds.',
-      smash,
-      bonus: 0,
-      round: smash,
-      banked,
-      marks: 0,
-      note: banked === 0 && this.replay
-        ? 'Already cleared. The coin bank stays the same.'
-        : 'Five lives a level. The shelves reset when you try again.',
-      actions: [
-        { label: 'Try again', primary: true, run: () => this.startLevel(this.level.id) },
-        { label: 'Shop', run: () => this.openShop() },
-        { label: 'Levels', run: () => this.openLevels() },
-      ],
-    })
+    this.resultView = { win: false, smash, bonus: 0, round: smash, banked, marks: 0 }
+    this.presentResult()
     this.ui.setHud(this.save.coins, 0, this.sim.lives, TUNING.lives)
+  }
+
+  private presentResult(): void {
+    if (!this.resultView || !this.sim) return
+    const view = this.resultView
+    const copy = themeCopy(this.save.theme)
+    const best = this.save.best[String(this.level.id)] ?? 0
+    const note = view.win
+      ? this.replay
+        ? copy.noteReplay
+        : view.round >= best
+          ? copy.noteBest
+          : copy.noteBestNamed(best)
+      : view.banked === 0 && this.replay
+        ? copy.noteFailReplay
+        : copy.noteFail
+    const hasNext = this.level.id < LEVELS.length
+    this.ui.showResult({
+      win: view.win,
+      kicker: view.win ? copy.winKicker : copy.loseKicker,
+      title: view.win ? this.level.win : copy.loseTitle,
+      smash: view.smash,
+      bonus: view.bonus,
+      round: view.round,
+      banked: view.banked,
+      marks: view.marks,
+      note,
+      actions: view.win
+        ? [
+            ...(hasNext ? [{ label: 'Next level', primary: true, run: () => this.startLevel(this.level.id + 1) }] : []),
+            { label: 'Replay', primary: !hasNext, run: () => this.startLevel(this.level.id) },
+            { label: 'Shop', run: () => this.openShop() },
+            { label: 'Levels', run: () => this.openLevels() },
+          ]
+        : [
+            { label: 'Try again', primary: true, run: () => this.startLevel(this.level.id) },
+            { label: 'Shop', run: () => this.openShop() },
+            { label: 'Levels', run: () => this.openLevels() },
+          ],
+    })
   }
 
   private bank(bonus: number): { smash: number; earned: number; banked: number } {
@@ -386,11 +409,27 @@ export class Game {
   private resetProgress(): void {
     this.shopOpen = false
     this.ui.hideShop()
+    this.resultView = null
     this.save = freshSave()
     this.audio.muted = false
     writeSave(this.save)
+    this.stage.setTheme('original')
+    this.ui.setTheme('original')
     this.ui.setMuted(false)
     this.showTitle()
+  }
+
+  private chooseTheme(id: ThemeId): void {
+    if (id === this.save.theme) return
+    this.save.theme = id
+    writeSave(this.save)
+    this.stage.setTheme(id)
+    if (this.sim) this.stage.sync(this.sim.actors)
+    this.ui.setTheme(id)
+    this.syncLook()
+    if (this.mode === 'title') this.ui.setTitleCoins(this.save.coins)
+    if (this.shopOpen) this.ui.showShop(this.shopModel())
+    if ((this.mode === 'won' || this.mode === 'lost') && this.resultView) this.presentResult()
   }
 
   private loadBackdrop(id: number): void {
@@ -414,9 +453,10 @@ export class Game {
         continue
       }
       const at = this.stage.project(event.x, event.y)
-      if (event.coins > 0) this.ui.floater(at.x, at.y, `+${event.coins}`)
+      const copy = themeCopy(this.save.theme)
+      if (event.coins > 0) this.ui.floater(at.x, at.y, copy.floaterCoin(event.coins))
       const multiplier = chainMultiplier(event.chain)
-      if (multiplier >= 2) this.ui.floater(at.x, at.y - 28, `x${multiplier} CHAIN!`)
+      if (multiplier >= 2) this.ui.floater(at.x, at.y - 28, copy.floaterChain(multiplier))
       this.breaksThisShot += 1
       if (event.kind === 'stone') this.audio.stone()
       else this.audio.clay()
@@ -483,17 +523,19 @@ export class Game {
     }))
   }
 
-  private loadedLook(): { color: string; scale: number } {
-    if (!this.save.armed) return { color: BALL_TINT, scale: 1 }
+  private loadedLook(): { color: string; scale: number; style: ReturnType<typeof ammoStyle> } {
+    const style = ammoStyle(this.save.armed)
+    if (!this.save.armed) return { color: BALL_TINT, scale: 1, style }
     return {
       color: powerById(this.save.armed).color,
       scale: this.save.armed === 'heavy' ? POWER.heavyRadius / TUNING.ballRadius : 1,
+      style,
     }
   }
 
   private syncLook(): void {
     const look = this.loadedLook()
-    this.stage.setLoadedLook(look.color, look.scale)
+    this.stage.setLoadedLook(look.color, look.scale, look.style)
     const label = loadedLabel(this.save.armed)
     this.ui.setShopLauncher(this.mode === 'aim' && !this.shopOpen, label.kicker, label.name, this.save.armed !== null)
   }
