@@ -1,5 +1,19 @@
 import * as THREE from 'three'
+import { ResourcePool } from './gfx'
+import {
+  barrelTexture,
+  coveTexture,
+  deckTexture,
+  pirateAmmo,
+  pirateCannon,
+  pirateFlightBall,
+  pirateTarget,
+  timberTexture,
+  woodTexture,
+  type MeshKit,
+} from './pirate'
 import { TUNING } from './tuning'
+import { pirateShardColor, type AmmoStyle, type ThemeId } from './theme'
 import type { LevelDef } from './types'
 import type { Actor } from './sim'
 
@@ -58,23 +72,32 @@ export class Stage {
   readonly scene = new THREE.Scene()
   readonly camera: THREE.PerspectiveCamera
   private readonly renderer: THREE.WebGLRenderer
+  private readonly pool = new ResourcePool()
   private readonly meshes = new Map<string, THREE.Object3D>()
-  private readonly geos = new Map<string, THREE.BufferGeometry>()
-  private readonly mats = new Map<string, THREE.Material>()
-  private readonly rig: THREE.Group
-  private readonly pivot: THREE.Group
-  private readonly loaded: THREE.Object3D
-  private readonly flash: THREE.Mesh
-  private readonly dots: THREE.InstancedMesh
+  private readonly hemi: THREE.HemisphereLight
+  private readonly sun: THREE.DirectionalLight
+  private readonly rim: THREE.DirectionalLight
+  private rig: THREE.Group | null = null
+  private pivot: THREE.Group | null = null
+  private loaded: THREE.Group | null = null
+  private flash: THREE.Mesh | null = null
+  private loadedMat: THREE.MeshStandardMaterial | null = null
+  private dots: THREE.InstancedMesh | null = null
   private readonly dummy = new THREE.Object3D()
-  private readonly backboard: THREE.Mesh
-  private readonly brick: THREE.CanvasTexture
-  private readonly trail: THREE.Line
+  private backboard: THREE.Mesh | null = null
+  private brick: THREE.CanvasTexture | null = null
+  private deckMap: THREE.Texture | null = null
+  private fortMap: THREE.Texture | null = null
+  private woodMap: THREE.Texture | null = null
+  private barrelMap: THREE.Texture | null = null
+  private scenery: THREE.Group | null = null
+  private sunDisc: THREE.Object3D | null = null
+  private trail: THREE.Line | null = null
+  private trailGeo: THREE.BufferGeometry | null = null
+  private trailDirty = false
   private readonly trailPts: THREE.Vector3[] = []
-  private readonly loadedMat: THREE.MeshStandardMaterial
   private readonly blastSlots: { group: THREE.Group; ring: THREE.MeshBasicMaterial; disc: THREE.MeshBasicMaterial; life: number; radius: number }[] = []
-  private loadedColor = '#f6f1e6'
-  private loadedScale = 1
+  private loadedKey = ''
   private readonly base = new THREE.Vector3()
   private readonly look = new THREE.Vector3()
   private readonly projector = new THREE.Vector3()
@@ -84,8 +107,13 @@ export class Stage {
   private flashT = 0
   private readonly reduce: boolean
   private sawBall = false
+  private themeId: ThemeId
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    theme: ThemeId = 'original',
+  ) {
+    this.themeId = theme
     this.reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -95,68 +123,39 @@ export class Stage {
     })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    this.renderer.setClearColor(0x1b2438, 1)
 
-    this.scene.background = new THREE.Color(0x1b2438)
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80)
 
-    const hemi = new THREE.HemisphereLight(0xffe1c4, 0x243049, 0.9)
-    const sun = new THREE.DirectionalLight(0xfff2dc, 1.35)
-    sun.position.set(4.2, 11, 9)
-    sun.target.position.set(0, 4.5, 0)
-    sun.castShadow = true
+    this.hemi = new THREE.HemisphereLight(0xffe1c4, 0x243049, 0.9)
+    this.sun = new THREE.DirectionalLight(0xfff2dc, 1.35)
+    this.sun.position.set(4.2, 11, 9)
+    this.sun.target.position.set(0, 4.5, 0)
+    this.sun.castShadow = true
     const shadow = window.matchMedia('(pointer: coarse)').matches ? 512 : 1024
-    sun.shadow.mapSize.set(shadow, shadow)
-    sun.shadow.camera.near = 0.5
-    sun.shadow.camera.far = 36
-    sun.shadow.camera.left = -8
-    sun.shadow.camera.right = 8
-    sun.shadow.camera.top = 8
-    sun.shadow.camera.bottom = -8
-    sun.shadow.bias = -0.00025
-    sun.shadow.normalBias = 0.035
-    const rim = new THREE.DirectionalLight(0x9eb4dd, 0.45)
-    rim.position.set(-6, 5, 4)
-    this.scene.add(hemi, sun, sun.target, rim)
+    this.sun.shadow.mapSize.set(shadow, shadow)
+    this.sun.shadow.camera.near = 0.5
+    this.sun.shadow.camera.far = 36
+    this.sun.shadow.camera.left = -8
+    this.sun.shadow.camera.right = 8
+    this.sun.shadow.camera.top = 8
+    this.sun.shadow.camera.bottom = -8
+    this.sun.shadow.bias = -0.00025
+    this.sun.shadow.normalBias = 0.035
+    this.rim = new THREE.DirectionalLight(0x9eb4dd, 0.45)
+    this.rim.position.set(-6, 5, 4)
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.rim)
 
-    this.brick = brickTexture()
-    this.backboard = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshStandardMaterial({ map: this.brick, roughness: 1, metalness: 0 }),
-    )
-    this.backboard.receiveShadow = true
-    this.scene.add(this.backboard)
-
-    this.loadedMat = new THREE.MeshStandardMaterial({ color: '#f6f1e6', roughness: 0.4, metalness: 0.05 })
-    const built = this.buildCannon()
-    this.rig = built.rig
-    this.pivot = built.pivot
-    this.loaded = built.loaded
-    this.flash = built.flash
-    this.scene.add(this.rig)
-
-    this.dots = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.055, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xf6ead0 }),
-      MAX_DOTS,
-    )
-    this.dots.count = 0
-    this.dots.frustumCulled = false
-    this.scene.add(this.dots)
-
-    this.trail = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0xf6e7c4, transparent: true, opacity: 0.75 }),
-    )
-    this.trail.frustumCulled = false
-    this.trail.visible = false
-    this.scene.add(this.trail)
-    this.initBlasts()
-
+    this.rebuildTheme()
     this.resize()
+  }
+
+  /** Drops the previous theme's geometries, materials, and textures, then builds the next look. */
+  setTheme(id: ThemeId): void {
+    if (id === this.themeId) return
+    this.themeId = id
+    this.rebuildTheme()
   }
 
   resize(): void {
@@ -171,32 +170,37 @@ export class Stage {
 
   setField(level: LevelDef): void {
     this.field = level.field
-    // Wider than the alley so landscape screens show kiln wall instead of empty void.
-    this.backboard.scale.set(36, level.field.height + 1.6, 1)
-    this.backboard.position.set(0, level.field.height / 2 - 0.2, -1.05)
-    this.brick.repeat.set(12, level.field.height / 2.4)
+    this.layoutBackdrop()
     this.frame()
   }
 
   setCannon(x: number, y: number, angle: number): void {
+    if (!this.rig || !this.pivot) return
     this.rig.position.set(x, y, 0)
     this.pivot.rotation.z = angle
   }
 
   setLoaded(visible: boolean): void {
-    this.loaded.visible = visible
+    if (this.loaded) this.loaded.visible = visible
   }
 
-  setLoadedLook(color: string, scale: number): void {
-    if (this.loadedColor === color && this.loadedScale === scale) return
-    this.loadedColor = color
-    this.loadedScale = scale
-    this.loadedMat.color.set(color)
+  setLoadedLook(color: string, scale: number, style: AmmoStyle = 'plain'): void {
+    if (!this.loaded) return
+    const key = `${this.themeId}:${style}:${color}:${scale.toFixed(3)}`
+    if (key === this.loadedKey) return
+    this.loadedKey = key
+    while (this.loaded.children.length > 0) this.loaded.remove(this.loaded.children[0])
+    if (this.themeId === 'pirate') this.loaded.add(pirateAmmo(style, this.kit()))
+    else {
+      this.loaded.add(this.originalAmmo())
+      this.loadedMat?.color.set(color)
+    }
     this.loaded.scale.setScalar(scale)
   }
 
   blast(x: number, y: number, radius: number): void {
     const slot = this.blastSlots.find((entry) => entry.life <= 0) ?? this.blastSlots[0]
+    if (!slot) return
     slot.life = 1
     slot.radius = radius
     slot.group.visible = true
@@ -208,6 +212,7 @@ export class Stage {
   }
 
   setTrajectory(points: { x: number; y: number }[]): void {
+    if (!this.dots) return
     const count = Math.min(points.length, MAX_DOTS)
     this.dots.count = count
     for (let i = 0; i < count; i++) {
@@ -296,7 +301,7 @@ export class Stage {
     }
     this.camera.lookAt(this.look)
     this.tickBlasts()
-    if (this.flashT > 0.04) {
+    if (this.flash && this.flashT > 0.04) {
       this.flash.visible = true
       const scale = 0.25 + this.flashT * 0.55
       this.flash.scale.setScalar(scale)
@@ -304,7 +309,7 @@ export class Stage {
       if (material instanceof THREE.MeshBasicMaterial) material.opacity = this.flashT * 0.8
       this.flashT *= 0.84
     } else {
-      this.flash.visible = false
+      if (this.flash) this.flash.visible = false
       this.flashT = 0
     }
     this.renderer.render(this.scene, this.camera)
@@ -312,15 +317,246 @@ export class Stage {
 
   destroy(): void {
     this.clearDynamics()
-    this.loadedMat.dispose()
-    for (const slot of this.blastSlots) {
-      slot.ring.dispose()
-      slot.disc.dispose()
-    }
+    this.dropCannon()
+    this.dropGuides()
+    this.dropScenery()
+    this.pool.disposeAll()
     this.renderer.dispose()
-    for (const material of this.mats.values()) material.dispose()
-    for (const geometry of this.geos.values()) geometry.dispose()
-    this.brick.dispose()
+  }
+
+  private rebuildTheme(): void {
+    this.clearDynamics()
+    this.dropCannon()
+    this.dropGuides()
+    this.dropScenery()
+    this.pool.disposeAll()
+    this.brick = null
+    this.deckMap = null
+    this.fortMap = null
+    this.woodMap = null
+    this.barrelMap = null
+    this.loadedKey = ''
+    this.loadedMat = null
+    this.trailDirty = false
+    this.applyAtmosphere()
+    this.buildScenery()
+    this.buildCannon()
+    this.buildGuides()
+    this.layoutBackdrop()
+    this.frame()
+  }
+
+  private applyAtmosphere(): void {
+    if (this.themeId === 'pirate') {
+      this.renderer.setClearColor(0x1c3358, 1)
+      this.scene.background = new THREE.Color(0x1c3358)
+      this.renderer.toneMappingExposure = 1.12
+      this.hemi.color.set(0xffc9a0)
+      this.hemi.groundColor.set(0x1e3a4a)
+      this.hemi.intensity = 0.95
+      this.sun.color.set(0xffb06a)
+      this.sun.intensity = 1.55
+      this.sun.position.set(7.2, 9.2, 6.2)
+      this.rim.color.set(0x8ec4d8)
+      this.rim.intensity = 0.4
+      this.rim.position.set(-6, 4, 5)
+      return
+    }
+    this.renderer.setClearColor(0x1b2438, 1)
+    this.scene.background = new THREE.Color(0x1b2438)
+    this.renderer.toneMappingExposure = 1.08
+    this.hemi.color.set(0xffe1c4)
+    this.hemi.groundColor.set(0x243049)
+    this.hemi.intensity = 0.9
+    this.sun.color.set(0xfff2dc)
+    this.sun.intensity = 1.35
+    this.sun.position.set(4.2, 11, 9)
+    this.rim.color.set(0x9eb4dd)
+    this.rim.intensity = 0.45
+    this.rim.position.set(-6, 5, 4)
+  }
+
+  private buildScenery(): void {
+    if (this.themeId === 'pirate') {
+      const cove = this.pool.texture(coveTexture())
+      this.deckMap = this.pool.texture(deckTexture())
+      this.fortMap = this.pool.texture(timberTexture())
+      this.woodMap = this.pool.texture(woodTexture())
+      this.barrelMap = this.pool.texture(barrelTexture())
+      this.backboard = new THREE.Mesh(
+        this.sharedGeo('cove-plane', () => new THREE.PlaneGeometry(1, 1)),
+        this.pool.mat('cove', () => new THREE.MeshBasicMaterial({ map: cove, depthWrite: true })),
+      )
+      this.backboard.receiveShadow = false
+      this.scene.add(this.backboard)
+      this.scenery = new THREE.Group()
+      const sun = new THREE.Mesh(
+        this.sharedGeo('sun', () => new THREE.CircleGeometry(0.7, 28)),
+        this.pool.mat('sun', () => new THREE.MeshBasicMaterial({ color: 0xfff6d0, depthWrite: false })),
+      )
+      const glow = new THREE.Mesh(
+        this.sharedGeo('sun-glow', () => new THREE.CircleGeometry(1.35, 28)),
+        this.pool.mat(
+          'sun-glow',
+          () => new THREE.MeshBasicMaterial({ color: 0xffb15a, transparent: true, opacity: 0.38, depthWrite: false }),
+        ),
+      )
+      glow.position.z = -0.02
+      sun.add(glow)
+      this.sunDisc = sun
+      this.scenery.add(sun)
+      this.scene.add(this.scenery)
+      return
+    }
+    this.brick = brickTexture()
+    this.pool.texture(this.brick)
+    const map = this.brick
+    this.backboard = new THREE.Mesh(
+      this.sharedGeo('brick-plane', () => new THREE.PlaneGeometry(1, 1)),
+      this.pool.mat('brick', () => new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 0 })),
+    )
+    this.backboard.receiveShadow = true
+    this.scene.add(this.backboard)
+  }
+
+  private layoutBackdrop(): void {
+    if (!this.backboard) return
+    const { height } = this.field
+    this.backboard.scale.set(36, height + 1.6, 1)
+    this.backboard.position.set(0, height / 2 - 0.2, -1.05)
+    if (this.brick) this.brick.repeat.set(12, height / 2.4)
+    if (this.sunDisc) this.sunDisc.position.set(1.7, height * 0.46, -1)
+  }
+
+  private buildCannon(): void {
+    if (this.themeId === 'pirate') {
+      const flashMat = this.pool.mat(
+        'flash',
+        () => new THREE.MeshBasicMaterial({ color: 0xffc56b, transparent: true, opacity: 0.85 }),
+      )
+      const built = pirateCannon(this.kit(), flashMat)
+      this.rig = built.rig
+      this.pivot = built.pivot
+      this.loaded = built.loaded
+      this.flash = built.flash
+      this.scene.add(this.rig)
+      return
+    }
+    const wood = this.standard('wood', '#6b422c', 0.86, 0.02)
+    const woodDark = this.standard('wood-dark', '#3a2a22', 0.9, 0.04)
+    const brass = this.standard('brass', '#e6b25a', 0.32, 0.78)
+    const bore = this.standard('bore', '#1a140f', 0.72, 0.08)
+    this.loadedMat = this.standard('loaded', '#f6f1e6', 0.4, 0.05)
+    const rig = new THREE.Group()
+    const carriage = new THREE.Mesh(this.sharedGeo('carriage', () => new THREE.BoxGeometry(0.64, 0.16, 0.4)), wood)
+    carriage.position.set(-0.06, -0.2, 0)
+    carriage.castShadow = true
+    const wheelGeo = this.sharedGeo('wheel', () => new THREE.CylinderGeometry(0.22, 0.22, 0.08, 16))
+    const wheelA = new THREE.Mesh(wheelGeo, woodDark)
+    wheelA.rotation.x = Math.PI / 2
+    wheelA.position.set(-0.16, -0.18, 0.16)
+    wheelA.castShadow = true
+    const wheelB = wheelA.clone()
+    wheelB.position.z = -0.16
+    const pivot = new THREE.Group()
+    const barrel = new THREE.Mesh(this.sharedGeo('barrel', () => new THREE.CylinderGeometry(0.11, 0.155, 0.9, 18)), brass)
+    barrel.rotation.z = -Math.PI / 2
+    barrel.position.x = 0.36
+    barrel.castShadow = true
+    const band = new THREE.Mesh(this.sharedGeo('band', () => new THREE.TorusGeometry(0.148, 0.022, 8, 18)), brass)
+    band.rotation.y = Math.PI / 2
+    band.position.x = 0.52
+    const lip = new THREE.Mesh(this.sharedGeo('lip-cannon', () => new THREE.TorusGeometry(0.128, 0.03, 8, 18)), brass)
+    lip.rotation.y = Math.PI / 2
+    lip.position.x = 0.8
+    const hole = new THREE.Mesh(this.sharedGeo('bore-hole', () => new THREE.CircleGeometry(0.075, 14)), bore)
+    hole.rotation.y = Math.PI / 2
+    hole.position.x = 0.812
+    const loaded = new THREE.Group()
+    loaded.position.set(0.74, 0, 0)
+    const flash = new THREE.Mesh(
+      this.sharedGeo('flash-geo', () => new THREE.SphereGeometry(0.2, 10, 8)),
+      this.pool.mat('flash', () => new THREE.MeshBasicMaterial({ color: 0xffe1a8, transparent: true, opacity: 0.8 })),
+    )
+    flash.position.set(TUNING.muzzle, 0, 0)
+    flash.visible = false
+    pivot.add(barrel, band, lip, hole, loaded, flash)
+    rig.add(carriage, wheelA, wheelB, pivot)
+    this.rig = rig
+    this.pivot = pivot
+    this.loaded = loaded
+    this.flash = flash
+    this.scene.add(rig)
+  }
+
+  private originalAmmo(): THREE.Object3D {
+    const group = new THREE.Group()
+    const ball = new THREE.Mesh(
+      this.sharedGeo('loaded-sphere', () => new THREE.SphereGeometry(TUNING.ballRadius * 0.92, 18, 14)),
+      this.loadedMat ?? this.standard('loaded', '#f6f1e6', 0.4, 0.05),
+    )
+    ball.castShadow = true
+    const stripe = new THREE.Mesh(
+      this.sharedGeo('loaded-stripe', () => new THREE.TorusGeometry(TUNING.ballRadius * 0.72, 0.022, 6, 16)),
+      this.standard('stripe', '#e07a45', 0.48, 0.05),
+    )
+    stripe.rotation.y = Math.PI / 2
+    group.add(ball, stripe)
+    return group
+  }
+
+  private buildGuides(): void {
+    const dotColor = this.themeId === 'pirate' ? 0xffe1a0 : 0xf6ead0
+    const trailColor = this.themeId === 'pirate' ? 0xffd78a : 0xf6e7c4
+    this.dots = new THREE.InstancedMesh(
+      this.sharedGeo('dot', () => new THREE.SphereGeometry(0.055, 8, 6)),
+      this.pool.mat('dots', () => new THREE.MeshBasicMaterial({ color: dotColor })),
+      MAX_DOTS,
+    )
+    this.dots.count = 0
+    this.dots.frustumCulled = false
+    this.scene.add(this.dots)
+
+    this.trailGeo = this.sharedGeo('trail', () => new THREE.BufferGeometry())
+    this.trail = new THREE.Line(
+      this.trailGeo,
+      this.pool.mat('trail', () => new THREE.LineBasicMaterial({ color: trailColor, transparent: true, opacity: 0.75 })),
+    )
+    this.trail.frustumCulled = false
+    this.trail.visible = false
+    this.scene.add(this.trail)
+    this.initBlasts()
+  }
+
+  private dropCannon(): void {
+    if (this.rig) this.scene.remove(this.rig)
+    this.rig = null
+    this.pivot = null
+    this.loaded = null
+    this.flash = null
+  }
+
+  private dropGuides(): void {
+    this.releaseTrail()
+    if (this.dots) {
+      this.scene.remove(this.dots)
+      this.dots.dispose()
+    }
+    if (this.trail) this.scene.remove(this.trail)
+    for (const slot of this.blastSlots) this.scene.remove(slot.group)
+    this.dots = null
+    this.trail = null
+    this.trailGeo = null
+    this.trailPts.length = 0
+    this.blastSlots.length = 0
+  }
+
+  private dropScenery(): void {
+    if (this.backboard) this.scene.remove(this.backboard)
+    if (this.scenery) this.scene.remove(this.scenery)
+    this.backboard = null
+    this.scenery = null
+    this.sunDisc = null
   }
 
   private frame(): void {
@@ -346,42 +582,62 @@ export class Stage {
   }
 
   private noteBall(x: number, y: number): void {
+    if (!this.trail) return
     const last = this.trailPts[this.trailPts.length - 1]
     if (last && Math.hypot(last.x - x, last.y - y) < 0.08) return
     this.trailPts.push(new THREE.Vector3(x, y, 0.3))
     if (this.trailPts.length > 8) this.trailPts.shift()
     if (this.trailPts.length > 1) {
-      this.trail.geometry.dispose()
-      this.trail.geometry = new THREE.BufferGeometry().setFromPoints(this.trailPts)
+      const next = new THREE.BufferGeometry().setFromPoints(this.trailPts)
+      if (this.trailDirty) this.trail.geometry.dispose()
+      this.trail.geometry = next
+      this.trailDirty = true
       this.trail.visible = true
     }
   }
 
   private clearTrail(): void {
     this.trailPts.length = 0
-    this.trail.visible = false
+    this.releaseTrail()
+    if (this.trail) this.trail.visible = false
+  }
+
+  /** The live trail is a one-off geometry. Put the pooled placeholder back before the pool is disposed. */
+  private releaseTrail(): void {
+    if (!this.trail || !this.trailGeo || !this.trailDirty) return
+    this.trail.geometry.dispose()
+    this.trail.geometry = this.trailGeo
+    this.trailDirty = false
   }
 
   private initBlasts(): void {
-    const ringGeo = new THREE.RingGeometry(0.38, 0.55, 28)
-    const discGeo = new THREE.CircleGeometry(0.34, 20)
-    this.geos.set('blast-ring', ringGeo)
-    this.geos.set('blast-disc', discGeo)
+    const ringGeo = this.sharedGeo('blast-ring', () => new THREE.RingGeometry(0.38, 0.55, 28))
+    const discGeo = this.sharedGeo('blast-disc', () => new THREE.CircleGeometry(0.34, 20))
+    const ringColor = this.themeId === 'pirate' ? 0xff9a3c : 0xffc56b
+    const discColor = this.themeId === 'pirate' ? 0xffe0b0 : 0xfff1d2
     for (let i = 0; i < 2; i++) {
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: 0xffc56b,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      })
-      const discMat = new THREE.MeshBasicMaterial({
-        color: 0xfff1d2,
-        transparent: true,
-        opacity: 0.5,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      })
+      const ringMat = this.pool.mat(
+        `blast-ring-${i}`,
+        () =>
+          new THREE.MeshBasicMaterial({
+            color: ringColor,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+      )
+      const discMat = this.pool.mat(
+        `blast-disc-${i}`,
+        () =>
+          new THREE.MeshBasicMaterial({
+            color: discColor,
+            transparent: true,
+            opacity: 0.5,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+      )
       const ring = new THREE.Mesh(ringGeo, ringMat)
       const disc = new THREE.Mesh(discGeo, discMat)
       const group = new THREE.Group()
@@ -416,58 +672,74 @@ export class Stage {
     }
   }
 
-  private buildCannon(): { rig: THREE.Group; pivot: THREE.Group; loaded: THREE.Object3D; flash: THREE.Mesh } {
-    const wood = this.standard('wood', '#6b422c', 0.86, 0.02)
-    const woodDark = this.standard('wood-dark', '#3a2a22', 0.9, 0.04)
-    const brass = this.standard('brass', '#e6b25a', 0.32, 0.78)
-    const bore = this.standard('bore', '#1a140f', 0.72, 0.08)
-    const rig = new THREE.Group()
-    const carriage = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.16, 0.4), wood)
-    carriage.position.set(-0.06, -0.2, 0)
-    carriage.castShadow = true
-    const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.08, 16)
-    const wheelA = new THREE.Mesh(wheelGeo, woodDark)
-    wheelA.rotation.x = Math.PI / 2
-    wheelA.position.set(-0.16, -0.18, 0.16)
-    wheelA.castShadow = true
-    const wheelB = wheelA.clone()
-    wheelB.position.z = -0.16
-    const pivot = new THREE.Group()
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.155, 0.9, 18), brass)
-    barrel.rotation.z = -Math.PI / 2
-    barrel.position.x = 0.36
-    barrel.castShadow = true
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.022, 8, 18), brass)
-    band.rotation.y = Math.PI / 2
-    band.position.x = 0.52
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.03, 8, 18), brass)
-    lip.rotation.y = Math.PI / 2
-    lip.position.x = 0.8
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.075, 14), bore)
-    hole.rotation.y = Math.PI / 2
-    hole.position.x = 0.812
-    const loaded = new THREE.Group()
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(TUNING.ballRadius * 0.92, 18, 14), this.loadedMat)
-    ball.castShadow = true
-    const stripe = new THREE.Mesh(
-      new THREE.TorusGeometry(TUNING.ballRadius * 0.72, 0.022, 6, 16),
-      this.standard('stripe', '#e07a45', 0.48, 0.05),
-    )
-    stripe.rotation.y = Math.PI / 2
-    loaded.add(ball, stripe)
-    loaded.position.set(0.74, 0, 0)
-    const flash = new THREE.Mesh(
-      new THREE.SphereGeometry(0.2, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffe1a8, transparent: true, opacity: 0.8 }),
-    )
-    flash.position.set(TUNING.muzzle, 0, 0)
-    flash.visible = false
-    pivot.add(barrel, band, lip, hole, loaded, flash)
-    rig.add(carriage, wheelA, wheelB, pivot)
-    return { rig, pivot, loaded, flash }
+  private createMesh(actor: Actor): THREE.Object3D {
+    if (this.themeId === 'pirate') return this.createPirateMesh(actor)
+    return this.createOriginalMesh(actor)
   }
 
-  private createMesh(actor: Actor): THREE.Object3D {
+  private createPirateMesh(actor: Actor): THREE.Object3D {
+    const { hx, hy, hz } = actor.span
+    if (!this.woodMap || !this.barrelMap) return this.createOriginalMesh(actor)
+    const themed = pirateTarget(actor.kind, actor.span, this.kit(), { wood: this.woodMap, barrel: this.barrelMap })
+    if (themed) return themed
+    if (actor.kind === 'ball') return pirateFlightBall(actor.shot, hx, this.kit())
+    if (actor.kind === 'shard') {
+      const color = pirateShardColor(actor.debrisOf, actor.id)
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2),
+        this.standard(`shard-${color}`, color, 0.64, 0.12),
+      )
+      mesh.userData.disposeGeo = true
+      mesh.castShadow = true
+      return mesh
+    }
+    if (actor.kind === 'pedestal') return this.bollard(actor)
+    const geo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2)
+    const material =
+      actor.kind === 'ground'
+        ? this.deck()
+        : actor.kind === 'wall'
+          ? this.hull()
+          : this.standard('ship-timber', '#6b4630', 0.86, 0.05)
+    const mesh = new THREE.Mesh(geo, material)
+    mesh.userData.disposeGeo = true
+    mesh.castShadow = actor.kind !== 'ground'
+    mesh.receiveShadow = true
+    if (actor.kind === 'ground') mesh.scale.set(5, 1, 1.6)
+    return mesh
+  }
+
+  private bollard(actor: Actor): THREE.Object3D {
+    const { hx, hy } = actor.span
+    const group = new THREE.Group()
+    const stand = new THREE.Mesh(
+      new THREE.CylinderGeometry(hx * 0.72, hx, hy * 2, 10),
+      this.standard('bollard', '#5a3a24', 0.88, 0.04),
+    )
+    stand.userData.disposeGeo = true
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(hx * 0.8, 0.018, 6, 14),
+      this.standard('bollard-ring', '#e0b15a', 0.32, 0.8),
+    )
+    ring.rotation.x = Math.PI / 2
+    ring.position.y = hy * 0.78
+    ring.userData.disposeGeo = true
+    group.add(stand, ring)
+    this.cast(group)
+    return group
+  }
+
+  private deck(): THREE.MeshStandardMaterial {
+    const map = this.deckMap ?? undefined
+    return this.pool.mat('deck', () => new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0.03 }))
+  }
+
+  private hull(): THREE.MeshStandardMaterial {
+    const map = this.fortMap ?? undefined
+    return this.pool.mat('hull', () => new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0.04 }))
+  }
+
+  private createOriginalMesh(actor: Actor): THREE.Object3D {
     const { hx, hy, hz } = actor.span
     if (actor.kind === 'jar' || actor.kind === 'pot' || actor.kind === 'vase' || actor.kind === 'bottle') {
       const group = new THREE.Group()
@@ -544,29 +816,40 @@ export class Stage {
     return mesh
   }
 
-  private sharedGeo(key: string, build: () => THREE.BufferGeometry): THREE.BufferGeometry {
-    const existing = this.geos.get(key)
-    if (existing) return existing
-    const geo = build()
-    this.geos.set(key, geo)
-    return geo
+  private kit(): MeshKit {
+    return {
+      geo: (key, build) => this.sharedGeo(key, build),
+      std: (key, color, roughness, metalness, opts) => this.standard(key, color, roughness, metalness, opts),
+    }
   }
 
-  private standard(key: string, color: string, roughness: number, metalness: number): THREE.MeshStandardMaterial {
-    const id = `${key}:${color}:${roughness}`
-    const existing = this.mats.get(id)
-    if (existing instanceof THREE.MeshStandardMaterial) return existing
-    const material = new THREE.MeshStandardMaterial({ color, roughness, metalness })
-    this.mats.set(id, material)
-    return material
+  private sharedGeo(key: string, build: () => THREE.BufferGeometry): THREE.BufferGeometry {
+    return this.pool.geo(key, build)
+  }
+
+  private standard(
+    key: string,
+    color: string,
+    roughness: number,
+    metalness: number,
+    opts?: { emissive?: string; emissiveIntensity?: number; map?: THREE.Texture },
+  ): THREE.MeshStandardMaterial {
+    const id = `${key}:${color}:${roughness}:${metalness}:${opts?.emissive ?? ''}:${opts?.emissiveIntensity ?? 0}:${opts?.map?.uuid ?? ''}`
+    return this.pool.mat(id, () => {
+      const material = new THREE.MeshStandardMaterial({ color, roughness, metalness, map: opts?.map })
+      if (opts?.emissive) {
+        material.emissive.set(opts.emissive)
+        material.emissiveIntensity = opts.emissiveIntensity ?? 1
+      }
+      return material
+    })
   }
 
   private planks(): THREE.MeshStandardMaterial {
-    const existing = this.mats.get('planks')
-    if (existing instanceof THREE.MeshStandardMaterial) return existing
-    const material = new THREE.MeshStandardMaterial({ map: plankTexture(), roughness: 0.9, metalness: 0.02 })
-    this.mats.set('planks', material)
-    return material
+    return this.pool.mat('planks', () => {
+      const map = this.pool.texture(plankTexture())
+      return new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0.02 })
+    })
   }
 
   private cast(object: THREE.Object3D): void {

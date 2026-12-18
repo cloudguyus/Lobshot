@@ -41,6 +41,11 @@ export interface Actor {
   detonate: boolean
   fuse: number
   slow: number
+  /**
+   * Which breakable a shard came from. The renderer uses it for theme colors.
+   * Colliders, masses, and payouts ignore it.
+   */
+  debrisOf: Kind
 }
 
 export interface Impact {
@@ -496,6 +501,7 @@ export class Simulation {
         material: kind === 'stone' ? this.stoneMat : kind === 'crate' ? this.woodMat : this.clayMat,
         damping: 0.2,
         angularDamping: 0.28,
+        debrisOf: kind,
       })
       const speed = 1.4 + this.rng() * 2.1
       let svx = vx * 0.12 + Math.cos(angle) * speed
@@ -688,6 +694,7 @@ export class Simulation {
     angularDamping: number
     shape?: CANNON.Shape
     solid?: { hx: number; hy: number }
+    debrisOf?: Kind
   }): Actor {
     const shape = opts.shape ?? new CANNON.Sphere(opts.span.hx)
     const body = new CANNON.Body({
@@ -725,6 +732,7 @@ export class Simulation {
       detonate: false,
       fuse: 0,
       slow: 0,
+      debrisOf: opts.debrisOf ?? opts.kind,
     }
     if (opts.breakable) {
       body.addEventListener('collide', (event: { body?: CANNON.Body; contact?: CANNON.ContactEquation }) => {
